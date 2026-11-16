@@ -262,40 +262,62 @@
     background-color: rgb(17, 20, 23);
 }
 
-.offer-header {
-    flex-direction: row;
-    align-items: center;
-    height: 22px;
-    flex-shrink: 0;
-    padding-right: 8px;
-    border-bottom-width: 1px;
-    border-bottom-color: rgb(36, 43, 51);
-}
-.offer-row {
-    flex-direction: row;
-    align-items: center;
-    height: 44px;
-    padding: 0 8px;
-    border-bottom-width: 1px;
-    border-bottom-color: rgb(30, 35, 42);
-}
-.offer-icon { width: 40px; height: 36px; margin-right: 8px; flex-shrink: 0; }
-.offer-col-name { flex-grow: 1; font-size: 12px; overflow: hidden; white-space: nowrap; }
-.offer-col-size { width: 54px; -unity-text-align: middle-right; font-size: 11px; }
-.offer-col-price { width: 96px; -unity-text-align: middle-right; font-size: 12px; color: rgb(217, 164, 65); }
-.offer-col-level { width: 44px; -unity-text-align: middle-right; font-size: 11px; }
-.offer-col-stock { width: 60px; -unity-text-align: middle-right; font-size: 11px; }
 .offer-unavailable { opacity: 0.4; }
 
-/* The list's own selection colour, and the dark fields, replace Unity's light default skin. */
-#offer-list { background-color: rgb(17, 20, 23); border-width: 1px; border-color: rgb(36, 43, 51); }
-#offer-list .unity-collection-view__item--selected { background-color: rgb(46, 52, 62); }
-#offer-list .unity-collection-view__item:hover { background-color: rgb(32, 37, 45); }
-#offer-list .unity-scroller { background-color: rgb(17, 20, 23); }
-#offer-list .unity-base-slider__tracker { background-color: rgb(25, 29, 35); border-width: 0; }
-#offer-list .unity-base-slider__dragger { background-color: rgb(59, 68, 80); border-width: 0; }
-#offer-list .unity-scroller__low-button,
-#offer-list .unity-scroller__high-button { display: none; }
+/* ---- TRADERS screen: offers as an icon grid, Tarkov-style ---- */
+
+.offer-grid {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-content: flex-start;
+}
+
+.offer-card {
+    width: 92px;
+    height: 128px;
+    margin: 0 8px 8px 0;
+    padding: 6px;
+    flex-direction: column;
+    align-items: center;
+    background-color: rgb(25, 29, 35);
+    border-width: 1px;
+    border-color: rgb(38, 45, 54);
+    transition-property: translate, border-color;
+    transition-duration: 0.1s;
+}
+.offer-card:hover { translate: 0 -1px; border-color: rgb(90, 102, 116); }
+.offer-card-selected { border-color: rgb(217, 164, 65); border-width: 2px; }
+.offer-card-icon { width: 56px; height: 48px; margin-bottom: 6px; }
+.offer-card-ll { align-self: flex-start; font-size: 9px; color: rgb(120, 132, 143); margin-bottom: 2px; }
+.offer-card-price { font-size: 12px; color: rgb(217, 164, 65); margin-bottom: 2px; }
+.offer-card-stock { font-size: 9px; color: rgb(120, 132, 143); }
+
+#offer-grid-scroll .unity-scroller { background-color: rgb(17, 20, 23); }
+#offer-grid-scroll .unity-base-slider__tracker { background-color: rgb(25, 29, 35); border-width: 0; }
+#offer-grid-scroll .unity-base-slider__dragger { background-color: rgb(59, 68, 80); border-width: 0; }
+#offer-grid-scroll .unity-scroller__low-button,
+#offer-grid-scroll .unity-scroller__high-button { display: none; }
+
+/* ---- TRADERS screen: the TRADE tray between the offers grid and the stash - a drop target for both ---- */
+
+.trade-slot {
+    flex-direction: column;
+    align-items: center;
+    padding: 10px;
+    border-width: 1px;
+    border-color: rgb(38, 45, 54);
+    background-color: rgb(20, 23, 27);
+    min-height: 150px;
+}
+.trade-slot-icon { width: 64px; height: 64px; margin-bottom: 8px; }
+.trade-slot-name { font-size: 12px; -unity-text-align: upper-center; white-space: normal; margin-bottom: 2px; }
+.trade-slot-sub { font-size: 10px; color: rgb(120, 132, 143); -unity-text-align: upper-center; white-space: normal; margin-bottom: 4px; }
+.trade-slot-problem { font-size: 10px; -unity-text-align: upper-center; white-space: normal; }
+.trade-slot-dragover { border-color: rgba(217, 164, 65, 0.9); background-color: rgba(217, 164, 65, 0.1); }
+
+/* The card or stash cell being dragged toward the tray, and the floating icon that follows the pointer. */
+.trade-drag-source { opacity: 0.3; }
+.trade-drag-ghost { position: absolute; width: 56px; height: 56px; opacity: 0.85; }
 
 #field-trade-search .unity-base-text-field__input,
 #field-standing .unity-base-text-field__input,
@@ -323,6 +345,41 @@
     color: rgb(154, 165, 177);
 }
 .trade-status-error { color: rgb(200, 80, 60); }
+
+/* ---- QUESTS screen ---- */
+
+.quest-card {
+    flex-direction: column;
+    background-color: rgb(25, 29, 35);
+    border-width: 1px;
+    border-color: rgb(38, 45, 54);
+    padding: 12px 14px;
+    margin-bottom: 10px;
+}
+.quest-card-header { flex-direction: row; align-items: center; margin-bottom: 4px; }
+.quest-card-name { font-size: 14px; flex-grow: 1; }
+.quest-card-status {
+    font-size: 10px;
+    letter-spacing: 1.2px;
+    padding: 2px 8px;
+    border-width: 1px;
+    border-radius: 2px;
+}
+.quest-card-status-locked { color: rgb(74, 83, 92); border-color: rgb(42, 48, 56); }
+.quest-card-status-available { color: rgb(217, 164, 65); border-color: rgb(217, 164, 65); }
+.quest-card-status-done { color: rgb(111, 158, 92); border-color: rgb(111, 158, 92); }
+.quest-card-desc { font-size: 11px; color: rgb(120, 132, 143); white-space: normal; margin-bottom: 6px; }
+.quest-card-note { font-size: 11px; color: rgb(120, 132, 143); white-space: normal; }
+.quest-card-objective { font-size: 11px; margin-bottom: 2px; }
+.quest-card-objective-met { color: rgb(111, 158, 92); }
+.quest-card-objective-unmet { color: rgb(154, 165, 177); }
+.quest-card-reward { font-size: 11px; color: rgb(217, 164, 65); margin-top: 4px; margin-bottom: 8px; }
+
+#quest-list-scroll .unity-scroller { background-color: rgb(17, 20, 23); }
+#quest-list-scroll .unity-base-slider__tracker { background-color: rgb(25, 29, 35); border-width: 0; }
+#quest-list-scroll .unity-base-slider__dragger { background-color: rgb(59, 68, 80); border-width: 0; }
+#quest-list-scroll .unity-scroller__low-button,
+#quest-list-scroll .unity-scroller__high-button { display: none; }
 
 /* ---- typography ---- */
 

@@ -35,9 +35,15 @@ namespace Safehouse.Data
         /// </summary>
         public const string Locations = "locations";
 
+        /// <summary>
+        /// Trader quests: what proves one done, and what it pays. Unity-only content, not copied from the
+        /// Python build: see <see cref="QuestLoader"/>.
+        /// </summary>
+        public const string Quests = "quests";
+
         public static readonly IReadOnlyList<string> All = new[]
         {
-            Items, Traders, Maps, Gear, Containers, Combat, RaidNodes, MapsOverrides, Hideout, Locations,
+            Items, Traders, Maps, Gear, Containers, Combat, RaidNodes, MapsOverrides, Hideout, Locations, Quests,
         };
     }
 

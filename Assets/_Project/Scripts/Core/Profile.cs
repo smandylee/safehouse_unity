@@ -7,14 +7,14 @@ namespace Safehouse.Core
     /// One character, exactly as saved. Immutable: a change builds a new profile (see <see cref="With"/>),
     /// so a change that fails to save can never leave a half-changed one behind. The C# side of the Python
     /// models.Profile, plus the rig and backpack grids, which the Python save has no concept of (schema 7),
-    /// the personal room level (schema 8), and the Gundog sheet (schema 9).
+    /// the personal room level (schema 8), the Gundog sheet (schema 9), and quest progress (schema 10).
     ///
     /// The constructor checks every field on its own; whether the items exist in the catalog and fit their
     /// grids needs the catalog, and is <see cref="ProfileRules.ValidateAgainstCatalog"/>.
     /// </summary>
     public sealed class Profile
     {
-        public const int SchemaVersion = 9;
+        public const int SchemaVersion = 10;
 
         public const int DefaultMoney = 500_000;
         public const int DefaultStashWidth = 10;
@@ -35,7 +35,8 @@ namespace Safehouse.Core
             IReadOnlyDictionary<string, string> bio,
             IReadOnlyDictionary<string, int> abilities,
             PersonalRoom room = null,
-            GundogSheet gundog = null)
+            GundogSheet gundog = null,
+            QuestProgress quests = null)
         {
             ProfileId = Validate.Identifier(profileId, "profile_id", instance: true);
             DisplayName = Validate.Text(displayName, "Character name", CharacterSheet.MaxNameLength).Trim();
@@ -73,6 +74,7 @@ namespace Safehouse.Core
             Abilities = CheckAbilities(abilities);
             Room = room ?? PersonalRoom.Default;
             Gundog = gundog ?? GundogSheet.Blank;
+            Quests = quests ?? QuestProgress.Blank;
         }
 
         public string ProfileId { get; }
@@ -92,6 +94,9 @@ namespace Safehouse.Core
 
         /// <summary>Gundog Revised sheet. Not read by expeditions.</summary>
         public GundogSheet Gundog { get; }
+
+        /// <summary>Which quests are done, and which maps have ever been extracted from. Unity-only.</summary>
+        public QuestProgress Quests { get; }
 
         /// <summary>Total hit points: derived from the body parts, never stored.</summary>
         public int Health => BodyParts.Values.Sum();
@@ -119,12 +124,13 @@ namespace Safehouse.Core
             IReadOnlyDictionary<string, IReadOnlyList<string>> conditions = null,
             IReadOnlyDictionary<string, int> abilities = null,
             IReadOnlyDictionary<string, string> bio = null,
-            GundogSheet gundog = null) =>
+            GundogSheet gundog = null,
+            QuestProgress quests = null) =>
             new Profile(ProfileId, DisplayName, money ?? Money,
                 stash ?? Stash, rig ?? Rig, backpack ?? Backpack,
                 traders ?? Traders, status ?? Status, loadout ?? Loadout,
                 bodyParts ?? BodyParts, conditions ?? Conditions, bio ?? Bio, abilities ?? Abilities,
-                room ?? Room, gundog ?? Gundog);
+                room ?? Room, gundog ?? Gundog, quests ?? Quests);
 
         private static IReadOnlyDictionary<string, int> CheckBodyParts(IReadOnlyDictionary<string, int> parts)
         {

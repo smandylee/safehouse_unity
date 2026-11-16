@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "note": "Unity-only quest content, invented for this build - the Python project has no quest system to port (see QuestLoader.cs). A quest needs no separate 'accept' step: it is available once its requires_quest_id (if any) is complete, and turned in once every objective is met.",
+  "quests": [
+    {
+      "quest_id": "prapor-debut",
+      "trader_id": "prapor",
+      "name": "Debut",
+      "description": "Hand over some bandages to get on Prapor's good side.",
+      "requires_quest_id": null,
+      "objectives": [
+        { "type": "deliver_item", "item_id": "army-bandage", "count": 3 }
+      ],
+      "reward_money": 5000,
+      "reward_standing": 10,
+      "reward_item_ids": []
+    },
+    {
+      "quest_id": "prapor-shootout-package",
+      "trader_id": "prapor",
+      "name": "Shootout Package",
+      "description": "Prove you can survive Customs and come back with something worth selling.",
+      "requires_quest_id": "prapor-debut",
+      "objectives": [
+        { "type": "extract_from_map", "map_id": "customs" }
+      ],
+      "reward_money": 8000,
+      "reward_standing": 15,
+      "reward_item_ids": ["duct-tape"]
+    },
+    {
+      "quest_id": "prapor-regular-customer",
+      "trader_id": "prapor",
+      "name": "Regular Customer",
+      "description": "Keep buying and selling through Prapor until he trusts you with his better gear.",
+      "requires_quest_id": "prapor-shootout-package",
+      "objectives": [
+        { "type": "spend_with_trader", "trader_id": "prapor", "min_spent": 20000 },
+        { "type": "reach_standing", "trader_id": "prapor", "min_standing": 30 }
+      ],
+      "reward_money": 10000,
+      "reward_standing": 20,
+      "reward_item_ids": []
+    },
+    {
+      "quest_id": "therapist-field-medicine",
+      "trader_id": "therapist",
+      "name": "Field Medicine",
+      "description": "Hand over disinfectant and show you spend money on medical supplies.",
+      "requires_quest_id": null,
+      "objectives": [
+        { "type": "deliver_item", "item_id": "bottle-of-hydrogen-peroxide", "count": 2 },
+        { "type": "spend_with_trader", "trader_id": "therapist", "min_spent": 2000 }
+      ],
+      "reward_money": 6000,
+      "reward_standing": 10,
+      "reward_item_ids": []
+    },
+    {
+      "quest_id": "therapist-woods-survivor",
+      "trader_id": "therapist",
+      "name": "Woods Survivor",
+      "description": "Extract from Woods to prove you can handle yourself out there.",
+      "requires_quest_id": "therapist-field-medicine",
+      "objectives": [
+        { "type": "extract_from_map", "map_id": "woods" }
+      ],
+      "reward_money": 9000,
+      "reward_standing": 15,
+      "reward_item_ids": []
+    }
+  ]
+}

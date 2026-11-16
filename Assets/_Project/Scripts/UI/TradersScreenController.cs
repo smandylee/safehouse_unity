@@ -49,17 +49,38 @@ namespace Safehouse.UI
         private Button _standingButton;
         private TextField _fieldSearch;
         private DropdownField _fieldCategory;
-        private ListView _offerList;
+        private VisualElement _offerGrid;
         private Label _labelOfferCount;
+        private VisualElement _buySlot;
+        private Image _buySlotIcon;
         private Label _labelOfferName;
         private Label _labelOfferSub;
         private Label _labelOfferProblem;
         private Button _buyButton;
         private VisualElement _stashGrid;
         private Label _labelStashCells;
+        private VisualElement _sellSlot;
+        private Image _sellSlotIcon;
         private Label _labelSellInfo;
         private Button _sellButton;
         private Label _labelStatus;
+
+        // ---- dragging an offer card or a stash cell onto the TRADE tray ----
+
+        private const float DragThreshold = 4f;
+
+        private sealed class TrayDrag
+        {
+            public int PointerId;
+            public bool Active;
+            public Vector2 Start;
+            public Vector2 Pointer;
+            public Texture2D Icon;
+            public VisualElement Slot;
+        }
+
+        private TrayDrag _tray;
+        private VisualElement _trayGhost;
 
         private CharacterSession Session => GearScreenController.Current?.Session;
         private Profile Profile => Session?.Profile;
@@ -93,24 +114,21 @@ namespace Safehouse.UI
             _standingButton = _root.Q<Button>("button-standing");
             _fieldSearch = _root.Q<TextField>("field-trade-search");
             _fieldCategory = _root.Q<DropdownField>("field-category");
-            _offerList = _root.Q<ListView>("offer-list");
+            _offerGrid = _root.Q<VisualElement>("offer-grid");
             _labelOfferCount = _root.Q<Label>("label-offer-count");
+            _buySlot = _root.Q<VisualElement>("buy-slot");
+            _buySlotIcon = _root.Q<Image>("buy-slot-icon");
             _labelOfferName = _root.Q<Label>("label-offer-name");
             _labelOfferSub = _root.Q<Label>("label-offer-sub");
             _labelOfferProblem = _root.Q<Label>("label-offer-problem");
             _buyButton = _root.Q<Button>("button-buy");
             _stashGrid = _root.Q<VisualElement>("trade-stash-grid");
             _labelStashCells = _root.Q<Label>("label-trade-stash-cells");
+            _sellSlot = _root.Q<VisualElement>("sell-slot");
+            _sellSlotIcon = _root.Q<Image>("sell-slot-icon");
             _labelSellInfo = _root.Q<Label>("label-sell-info");
             _sellButton = _root.Q<Button>("button-sell");
             _labelStatus = _root.Q<Label>("label-trade-status");
-
-            _offerList.itemsSource = _shown;
-            _offerList.fixedItemHeight = 44;
-            _offerList.selectionType = SelectionType.Single;
-            _offerList.makeItem = MakeOfferRow;
-            _offerList.bindItem = BindOfferRow;
-            _offerList.selectionChanged += OnOfferSelected;
 
             _fieldSearch.RegisterValueChangedCallback(_ => ApplyFilter());
             _fieldCategory.RegisterValueChangedCallback(_ => ApplyFilter());
@@ -128,6 +146,7 @@ namespace Safehouse.UI
             _root.Q<Button>("navtab-hideout").clicked += () => ScreenNavigator.Go("hideout");
             _root.Q<Button>("navtab-settings").clicked += () => ScreenNavigator.Go("settings");
             _root.Q<Button>("navtab-scavenge").clicked += () => ScreenNavigator.Go("scavenge");
+            _root.Q<Button>("navtab-quests").clicked += () => ScreenNavigator.Go("quests");
 
             BuildTraderButtons();
             ScreenNavigator.Register("traders", Show, Hide);
@@ -294,20 +313,13 @@ namespace Safehouse.UI
                 _shown.Add(offer);
             }
 
-            _offerList.RefreshItems();
-            _labelOfferCount.text = $"{_shown.Count} / {_trader.Offers.Count}";
-
-            var index = _selectedOffer == null ? -1 : _shown.FindIndex(offer => offer.OfferId == _selectedOffer.OfferId);
-            if (index >= 0)
-            {
-                _offerList.SetSelectionWithoutNotify(new[] { index });
-            }
-            else
+            if (_selectedOffer != null && _shown.All(offer => offer.OfferId != _selectedOffer.OfferId))
             {
                 _selectedOffer = null;
-                _offerList.ClearSelection();
             }
 
+            BuildOfferGrid();
+            _labelOfferCount.text = $"{_shown.Count} / {_trader.Offers.Count}";
             UpdateOfferDetails();
         }
 
@@ -317,41 +329,40 @@ namespace Safehouse.UI
             || item.Category.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0
             || item.Tags.Any(tag => tag.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0);
 
-        private VisualElement MakeOfferRow()
+        private void BuildOfferGrid()
         {
-            var row = new VisualElement();
-            row.AddToClassList("offer-row");
-
-            var icon = new Image { name = "row-icon", scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
-            icon.AddToClassList("offer-icon");
-            row.Add(icon);
-
-            row.Add(RowLabel("row-name", "offer-col-name"));
-            row.Add(RowLabel("row-size", "offer-col-size"));
-            row.Add(RowLabel("row-price", "offer-col-price"));
-            row.Add(RowLabel("row-level", "offer-col-level"));
-            row.Add(RowLabel("row-stock", "offer-col-stock"));
-            return row;
+            _offerGrid.Clear();
+            foreach (var offer in _shown)
+            {
+                _offerGrid.Add(MakeOfferCard(offer));
+            }
         }
 
-        private static Label RowLabel(string name, string columnClass)
+        private VisualElement MakeOfferCard(Offer offer)
         {
-            var label = new Label { name = name, pickingMode = PickingMode.Ignore };
-            label.AddToClassList(columnClass);
-            return label;
-        }
-
-        private void BindOfferRow(VisualElement row, int index)
-        {
-            var offer = _shown[index];
             var item = _catalog[offer.ItemId];
             var profile = Profile;
 
-            row.Q<Image>("row-icon").image = _icons.GetArt(item.ItemId) ?? _icons.Get(item.ItemId);
-            row.Q<Label>("row-name").text = item.Name;
-            row.Q<Label>("row-size").text = $"{item.Width}×{item.Height}";
-            row.Q<Label>("row-price").text = TradingRules.Roubles(offer.Price);
-            row.Q<Label>("row-level").text = "LL" + offer.LoyaltyLevel;
+            var card = new VisualElement { name = "offer-" + offer.OfferId };
+            card.AddToClassList("offer-card");
+            card.EnableInClassList("offer-card-selected", _selectedOffer != null && _selectedOffer.OfferId == offer.OfferId);
+
+            var ll = new Label("LL" + offer.LoyaltyLevel) { pickingMode = PickingMode.Ignore };
+            ll.AddToClassList("offer-card-ll");
+            card.Add(ll);
+
+            var icon = new Image
+            {
+                image = _icons.GetArt(item.ItemId) ?? _icons.Get(item.ItemId),
+                scaleMode = ScaleMode.ScaleToFit,
+                pickingMode = PickingMode.Ignore,
+            };
+            icon.AddToClassList("offer-card-icon");
+            card.Add(icon);
+
+            var price = new Label(TradingRules.Roubles(offer.Price)) { pickingMode = PickingMode.Ignore };
+            price.AddToClassList("offer-card-price");
+            card.Add(price);
 
             var remaining = offer.Stock;
             var locked = false;
@@ -362,27 +373,33 @@ namespace Safehouse.UI
                 locked = TradingRules.LoyaltyLevel(_trader, state) < offer.LoyaltyLevel;
             }
 
-            row.Q<Label>("row-stock").text = $"{remaining}/{offer.Stock}";
-            row.EnableInClassList("offer-unavailable", locked || remaining == 0);
+            var stock = new Label($"{remaining}/{offer.Stock}") { pickingMode = PickingMode.Ignore };
+            stock.AddToClassList("offer-card-stock");
+            card.Add(stock);
+
+            card.EnableInClassList("offer-unavailable", locked || remaining == 0);
+
+            var offerId = offer.OfferId;
+            RegisterTrayDrag(card, _buySlot, () => _icons.GetArt(item.ItemId) ?? _icons.Get(item.ItemId),
+                () => SelectOffer(offerId));
+            return card;
         }
 
-        private void OnOfferSelected(IEnumerable<object> selection)
-        {
-            _selectedOffer = selection.OfType<Offer>().FirstOrDefault();
-            UpdateOfferDetails();
-        }
-
-        /// <summary>Selects an offer by id. Public so tests can drive the screen without clicking a list row.</summary>
+        /// <summary>Selects an offer by id, as a click on its card (or a drag onto TRADE) would.</summary>
         public bool SelectOffer(string offerId)
         {
-            var index = _shown.FindIndex(offer => offer.OfferId == offerId);
-            if (index < 0)
+            var offer = _shown.FirstOrDefault(candidate => candidate.OfferId == offerId);
+            if (offer == null)
             {
                 return false;
             }
 
-            _offerList.SetSelectionWithoutNotify(new[] { index });
-            _selectedOffer = _shown[index];
+            _selectedOffer = offer;
+            foreach (var card in _offerGrid.Children())
+            {
+                card.EnableInClassList("offer-card-selected", card.name == "offer-" + offerId);
+            }
+
             UpdateOfferDetails();
             return true;
         }
@@ -391,6 +408,7 @@ namespace Safehouse.UI
         {
             if (_selectedOffer == null)
             {
+                _buySlotIcon.style.display = DisplayStyle.None;
                 _labelOfferName.text = "";
                 _labelOfferSub.text = "";
                 _labelOfferProblem.text = _shown.Count == 0 ? "No offers match the search." : "No offer selected.";
@@ -399,6 +417,8 @@ namespace Safehouse.UI
             }
 
             var item = _catalog[_selectedOffer.ItemId];
+            _buySlotIcon.image = _icons.GetArt(item.ItemId) ?? _icons.Get(item.ItemId);
+            _buySlotIcon.style.display = _buySlotIcon.image == null ? DisplayStyle.None : DisplayStyle.Flex;
             _labelOfferName.text = item.Name;
             _labelOfferSub.text = $"{item.Category} · {item.Weight:0.##} kg · {item.Width}×{item.Height} cells"
                 + (string.IsNullOrEmpty(item.Description) ? "" : "\n" + item.Description);
@@ -560,7 +580,7 @@ namespace Safehouse.UI
                 var item = _catalog[instance.ItemId];
                 PlacementRules.Footprint(item, instance.Rotation, out var width, out var height);
 
-                var cell = new Button { name = "cell-" + instance.InstanceId };
+                var cell = new VisualElement { name = "cell-" + instance.InstanceId };
                 cell.AddToClassList("cell");
                 GearScreenController.PositionCell(cell, instance.X, instance.Y, width, height);
                 cell.style.borderTopColor = cell.style.borderBottomColor =
@@ -577,7 +597,7 @@ namespace Safehouse.UI
                 }
 
                 var id = instance.InstanceId;
-                cell.clicked += () => SelectStashItem(id);
+                RegisterTrayDrag(cell, _sellSlot, () => icon, () => SelectStashItem(id));
                 _stashGrid.Add(cell);
             }
 
@@ -611,6 +631,12 @@ namespace Safehouse.UI
         private void UpdateSellPanel()
         {
             _sellButton.text = "SELL";
+            var selectedItemId = _selectedStashId == null
+                ? null
+                : Profile?.Stash.Stash.FirstOrDefault(item => item.InstanceId == _selectedStashId)?.ItemId;
+            _sellSlotIcon.image = selectedItemId == null ? null : _icons.Get(selectedItemId);
+            _sellSlotIcon.style.display = _sellSlotIcon.image == null ? DisplayStyle.None : DisplayStyle.Flex;
+
             if (Profile == null || _trader == null)
             {
                 _labelSellInfo.text = "";
@@ -714,6 +740,110 @@ namespace Safehouse.UI
 
             _labelRestock.text = TradingRules.FormatCountdown(soonest);
             _restockDue = TradingRules.Timestamp(now) + soonest;
+        }
+
+        // ---- dragging an offer card or a stash cell onto the TRADE tray ----
+
+        /// <summary>
+        /// Makes an offer card or a stash cell selectable by click, and draggable onto <paramref name="slot"/>
+        /// (the BUY or SELL side of the TRADE tray) for the same effect. Selection happens on press, exactly as
+        /// a click would, so dragging never does anything a click could not already do - the drag is only a
+        /// visual flourish on top of it.
+        /// </summary>
+        private void RegisterTrayDrag(VisualElement source, VisualElement slot, Func<Texture2D> iconOf, Action select)
+        {
+            // TrickleDown: a Button's built-in Clickable would otherwise stop these from reaching a later
+            // handler on the same element - not an issue here since these sources are plain VisualElements,
+            // but kept for consistency with GearScreenController's drag handling.
+            source.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (evt.button != 0)
+                {
+                    return;
+                }
+
+                select();
+                _tray = new TrayDrag
+                {
+                    PointerId = evt.pointerId,
+                    Start = evt.position,
+                    Pointer = evt.position,
+                    Icon = iconOf(),
+                    Slot = slot,
+                };
+                source.CapturePointer(evt.pointerId);
+            }, TrickleDown.TrickleDown);
+
+            source.RegisterCallback<PointerMoveEvent>(evt => OnTrayPointerMove(source, evt), TrickleDown.TrickleDown);
+            source.RegisterCallback<PointerUpEvent>(evt => OnTrayPointerUp(source, evt), TrickleDown.TrickleDown);
+            source.RegisterCallback<PointerCaptureOutEvent>(_ => CancelTrayDrag(source));
+        }
+
+        private void OnTrayPointerMove(VisualElement source, PointerMoveEvent evt)
+        {
+            if (_tray == null || _tray.PointerId != evt.pointerId)
+            {
+                return;
+            }
+
+            _tray.Pointer = evt.position;
+            if (!_tray.Active)
+            {
+                if ((_tray.Pointer - _tray.Start).magnitude < DragThreshold)
+                {
+                    return; // still a click, not a drag
+                }
+
+                _tray.Active = true;
+                _trayGhost = new Image { image = _tray.Icon, scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
+                _trayGhost.AddToClassList("trade-drag-ghost");
+                _root.Add(_trayGhost);
+                source.AddToClassList("trade-drag-source");
+            }
+
+            var local = _root.WorldToLocal(_tray.Pointer);
+            _trayGhost.style.left = local.x - 28;
+            _trayGhost.style.top = local.y - 28;
+            _tray.Slot.EnableInClassList("trade-slot-dragover", _tray.Slot.worldBound.Contains(_tray.Pointer));
+        }
+
+        private void OnTrayPointerUp(VisualElement source, PointerUpEvent evt)
+        {
+            var drag = _tray;
+            if (drag == null || drag.PointerId != evt.pointerId)
+            {
+                return;
+            }
+
+            _tray = null;
+            if (source.HasPointerCapture(evt.pointerId))
+            {
+                source.ReleasePointer(evt.pointerId);
+            }
+
+            if (drag.Active)
+            {
+                EndTrayDrag(source);
+            }
+        }
+
+        private void CancelTrayDrag(VisualElement source)
+        {
+            var drag = _tray;
+            _tray = null;
+            if (drag != null && drag.Active)
+            {
+                EndTrayDrag(source);
+            }
+        }
+
+        private void EndTrayDrag(VisualElement source)
+        {
+            _trayGhost?.RemoveFromHierarchy();
+            _trayGhost = null;
+            _buySlot.RemoveFromClassList("trade-slot-dragover");
+            _sellSlot.RemoveFromClassList("trade-slot-dragover");
+            source.RemoveFromClassList("trade-drag-source");
         }
     }
 }

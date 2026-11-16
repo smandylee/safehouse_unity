@@ -41,6 +41,7 @@ namespace Safehouse.UI
             _root.Q<Button>("navtab-hideout").clicked += () => ScreenNavigator.Go("hideout");
             _root.Q<Button>("navtab-traders").clicked += () => ScreenNavigator.Go("traders");
             _root.Q<Button>("navtab-settings").clicked += () => ScreenNavigator.Go("settings");
+            _root.Q<Button>("navtab-quests").clicked += () => ScreenNavigator.Go("quests");
             ScreenNavigator.Register("scavenge", Show, Hide);
             Hide();
         }

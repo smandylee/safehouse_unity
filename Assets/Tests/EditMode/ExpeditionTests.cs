@@ -142,6 +142,40 @@ namespace Safehouse.Tests
             }
         }
 
+        [Test]
+        public void ExtractingRecordsTheMapAsVisitedForTheQuestSystem()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "safehouse-expedition-" + Path.GetRandomFileName());
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var catalog = CatalogLoader.Load();
+                var profiles = new ProfileRepository(folder, catalog);
+                var accounts = new AccountRepository(folder);
+                accounts.Save(Account.CreateNew());
+                var character = profiles.Create("Raider");
+                Assert.AreEqual(0, character.Quests.ExtractedMapIds.Count);
+                var session = Session(folder, catalog, profiles, accounts);
+                var launched = session.Launch("factory", false, new[] { character }, 5_000, ExpeditionModes.Simulation);
+
+                var due = launched.ZoneStartedAt + ExpeditionRules.ZoneSeconds(launched.ZoneId, false);
+                var resolved = session.Advance(launched, due);
+                if (resolved.Status == ExpeditionStatus.AwaitingChoice)
+                {
+                    session.ChooseExtract(resolved);
+                    var after = profiles.Load(character.ProfileId);
+                    if (after.Status == CharacterSheet.Active)
+                    {
+                        CollectionAssert.Contains(after.Quests.ExtractedMapIds, "factory");
+                    }
+                }
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
         // ---- named locations (LocationGraph) ----
 
         private static Route ExitRoute() => new Route("n0", new Dictionary<string, RouteNode>

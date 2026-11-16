@@ -31,8 +31,9 @@ namespace Safehouse.Tests
             };
             var conditions = new Dictionary<string, IReadOnlyList<string>> { ["thorax"] = new[] { "heavy_bleed", "fracture" } };
             var baseProfile = Profile.CreateNew(ProfileId, "Svetlana K.", 1_000);
+            var quests = new QuestProgress(new[] { "prapor-debut" }, new[] { "customs", "woods" });
             return new Profile(ProfileId, "Svetlana K.", 1_000, stash, rig, backpack, traders, "active", loadout,
-                baseProfile.BodyParts, conditions, baseProfile.Bio, baseProfile.Abilities);
+                baseProfile.BodyParts, conditions, baseProfile.Bio, baseProfile.Abilities, quests: quests);
         }
 
         private static Profile RoundTrip(Profile profile) =>
@@ -69,6 +70,8 @@ namespace Safehouse.Tests
             Assert.AreEqual("calok-b-hemostatic-applicator", back.Loadout.Get("meds").ItemId);
             Assert.AreEqual(9876, back.Traders.Single().Purchases.Single().Window);
             CollectionAssert.AreEqual(new[] { "heavy_bleed", "fracture" }, back.Conditions["thorax"]);
+            CollectionAssert.AreEqual(new[] { "prapor-debut" }, back.Quests.CompletedQuestIds);
+            CollectionAssert.AreEqual(new[] { "customs", "woods" }, back.Quests.ExtractedMapIds);
             Assert.AreEqual(ProfileSerializer.Serialize(original), ProfileSerializer.Serialize(back),
                 "writing what was read gives the same bytes");
         }
@@ -80,7 +83,7 @@ namespace Safehouse.Tests
             var text = Encoding.UTF8.GetString(bytes);
 
             Assert.AreNotEqual(0xEF, bytes[0], "no BOM");
-            StringAssert.StartsWith("{\n  \"schema_version\": 9,\n  \"profile_id\": ", text);
+            StringAssert.StartsWith("{\n  \"schema_version\": 10,\n  \"profile_id\": ", text);
             StringAssert.EndsWith("}\n", text);
             StringAssert.DoesNotContain("\r", text);
         }
@@ -220,7 +223,7 @@ namespace Safehouse.Tests
             var upgraded = ProfileMigrations.Upgrade(V1Document());
             var profile = ProfileSerializer.FromJson(upgraded);
 
-            Assert.AreEqual(9, upgraded["schema_version"].Value<int>());
+            Assert.AreEqual(10, upgraded["schema_version"].Value<int>());
             Assert.AreEqual("Old Save", profile.DisplayName);
             Assert.AreEqual("cpu-fan", profile.Stash.Stash.Single().ItemId, "the old test item is renamed");
             Assert.AreEqual((3, 4), (profile.Stash.Stash.Single().X, profile.Stash.Stash.Single().Y));
@@ -228,6 +231,8 @@ namespace Safehouse.Tests
             Assert.AreEqual("active", profile.Status);
             Assert.AreEqual(0, profile.Rig.Stash.Count, "the rig and backpack start empty");
             Assert.AreEqual(1, profile.Room.Level, "the personal room starts at level 1");
+            Assert.AreEqual(0, profile.Quests.CompletedQuestIds.Count, "quest progress starts blank");
+            Assert.AreEqual(0, profile.Quests.ExtractedMapIds.Count);
         }
 
         [Test]
@@ -257,6 +262,19 @@ namespace Safehouse.Tests
             CollectionAssert.AreEqual(new[] { 18, 42, 35, 30, 30, 32, 33 },
                 CharacterSheet.BodyParts.Select(part => profile.BodyParts[part]).ToArray());
             Assert.AreEqual(220, profile.Health);
+        }
+
+        [Test]
+        public void ASchemaNineSaveGetsBlankQuestProgress()
+        {
+            var document = ProfileSerializer.ToJson(Filled());
+            document["schema_version"] = 9;
+            document.Remove("quests");
+
+            var profile = ProfileSerializer.FromJson(ProfileMigrations.Upgrade(document));
+
+            Assert.AreEqual(0, profile.Quests.CompletedQuestIds.Count);
+            Assert.AreEqual(0, profile.Quests.ExtractedMapIds.Count);
         }
 
         [Test]

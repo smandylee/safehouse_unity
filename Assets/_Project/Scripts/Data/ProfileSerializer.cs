@@ -86,6 +86,7 @@ namespace Safehouse.Data
                     ["level"] = profile.Room.Level,
                 },
                 ["gundog"] = GundogJson(profile.Gundog),
+                ["quests"] = QuestsJson(profile.Quests),
             };
         }
 
@@ -106,7 +107,7 @@ namespace Safehouse.Data
         }));
 
         /// <summary>
-        /// Reads a current-schema (9) profile. Older documents go through <see cref="ProfileMigrations.Upgrade"/>
+        /// Reads a current-schema (10) profile. Older documents go through <see cref="ProfileMigrations.Upgrade"/>
         /// first; anything else - including a newer schema - is refused rather than guessed at.
         /// </summary>
         public static Profile FromJson(JToken document)
@@ -138,7 +139,8 @@ namespace Safehouse.Data
                 Obj(root["bio"], "bio").Properties().ToDictionary(p => p.Name, p => Str(p.Value, p.Name)),
                 Obj(root["abilities"], "abilities").Properties().ToDictionary(p => p.Name, p => Int(p.Value, p.Name)),
                 ReadRoom(root["personal_room"]),
-                ReadGundog(root["gundog"]));
+                ReadGundog(root["gundog"]),
+                ReadQuests(root["quests"]));
         }
 
         private static JObject GundogJson(GundogSheet sheet) => new JObject
@@ -174,6 +176,20 @@ namespace Safehouse.Data
                 Str(sheet["language"], "language"),
                 Str(sheet["occupation"], "occupation"),
                 Str(sheet["era"], "era"));
+        }
+
+        private static JObject QuestsJson(QuestProgress progress) => new JObject
+        {
+            ["completed_quest_ids"] = new JArray(progress.CompletedQuestIds),
+            ["extracted_map_ids"] = new JArray(progress.ExtractedMapIds),
+        };
+
+        private static QuestProgress ReadQuests(JToken token)
+        {
+            var quests = Obj(token, "quests");
+            return new QuestProgress(
+                Arr(quests["completed_quest_ids"], "completed_quest_ids").Select(entry => Str(entry, "quest id")),
+                Arr(quests["extracted_map_ids"], "extracted_map_ids").Select(entry => Str(entry, "map id")));
         }
 
         private static PersonalRoom ReadRoom(JToken token) =>

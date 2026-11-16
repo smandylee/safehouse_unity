@@ -264,7 +264,8 @@ namespace Safehouse.Data
                 }
 
                 var profile = delivery.Profiles.ContainsKey(profileId) ? delivery.Profiles[profileId] : current[profileId];
-                changed[profileId] = profile.With(status: CharacterSheet.Active);
+                changed[profileId] = profile.With(status: CharacterSheet.Active,
+                    quests: profile.Quests.WithExtractedMap(expedition.MapId));
             }
 
             var kept = new Dictionary<string, List<string>>();

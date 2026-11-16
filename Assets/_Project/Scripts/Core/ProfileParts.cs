@@ -126,4 +126,44 @@ namespace Safehouse.Core
         public int Standing { get; }
         public IReadOnlyList<OfferPurchase> Purchases { get; }
     }
+
+    /// <summary>
+    /// A character's progress on the (Unity-only) quest system: which quests are done, and which maps have ever
+    /// been extracted from - the one piece of history a quest can ask about that is not already on the profile
+    /// (stash contents, trader spend/standing) or computable from it.
+    /// </summary>
+    public sealed class QuestProgress
+    {
+        public QuestProgress(IEnumerable<string> completedQuestIds, IEnumerable<string> extractedMapIds)
+        {
+            CompletedQuestIds = Distinct(completedQuestIds, "quest id");
+            ExtractedMapIds = Distinct(extractedMapIds, "map id");
+        }
+
+        public IReadOnlyList<string> CompletedQuestIds { get; }
+        public IReadOnlyList<string> ExtractedMapIds { get; }
+
+        public static QuestProgress Blank { get; } = new QuestProgress(null, null);
+
+        public QuestProgress WithCompleted(string questId) =>
+            CompletedQuestIds.Contains(questId)
+                ? this
+                : new QuestProgress(CompletedQuestIds.Concat(new[] { questId }), ExtractedMapIds);
+
+        public QuestProgress WithExtractedMap(string mapId) =>
+            ExtractedMapIds.Contains(mapId)
+                ? this
+                : new QuestProgress(CompletedQuestIds, ExtractedMapIds.Concat(new[] { mapId }));
+
+        private static IReadOnlyList<string> Distinct(IEnumerable<string> ids, string label)
+        {
+            var list = (ids ?? Enumerable.Empty<string>()).Select(id => Validate.Identifier(id, label)).ToList();
+            if (list.Distinct().Count() != list.Count)
+            {
+                throw new ValidationException($"A {label} appears more than once.");
+            }
+
+            return list;
+        }
+    }
 }

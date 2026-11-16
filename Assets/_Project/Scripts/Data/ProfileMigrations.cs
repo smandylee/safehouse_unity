@@ -8,8 +8,9 @@ namespace Safehouse.Data
 {
     /// <summary>
     /// Steps an older save document up to the current schema, in memory. The C# side of Python migrations.py
-    /// (versions 1-6, ported step for step) plus 6 to 7, which adds the rig and backpack. Files are only
-    /// rewritten by a later normal save, so the previous-save backup keeps the exact older bytes.
+    /// (versions 1-6, ported step for step) plus 6 to 7 (rig and backpack), 7 to 8 (personal room), 8 to 9
+    /// (Gundog sheet) and 9 to 10 (quest progress) - all Unity-only steps the Python side has no need of. Files
+    /// are only rewritten by a later normal save, so the previous-save backup keeps the exact older bytes.
     /// </summary>
     public static class ProfileMigrations
     {
@@ -43,11 +44,11 @@ namespace Safehouse.Data
             new Dictionary<int, Func<JObject, JObject>>
             {
                 [1] = V1ToV2, [2] = V2ToV3, [3] = V3ToV4, [4] = V4ToV5, [5] = V5ToV6, [6] = V6ToV7, [7] = V7ToV8,
-                [8] = V8ToV9,
+                [8] = V8ToV9, [9] = V9ToV10,
             };
 
         /// <summary>
-        /// Upgrades a copy of the document to schema 9. Anything this version cannot upgrade - not an object,
+        /// Upgrades a copy of the document to schema 10. Anything this version cannot upgrade - not an object,
         /// a version it does not know, or a newer one - is returned unchanged, so reading it reports the
         /// problem instead of guessing.
         /// </summary>
@@ -217,6 +218,18 @@ namespace Safehouse.Data
                 ["language"] = "",
                 ["occupation"] = "",
                 ["era"] = "",
+            };
+            return raw;
+        }
+
+        private static JObject V9ToV10(JObject raw)
+        {
+            // Quest progress starts blank: nothing completed, nowhere extracted from yet.
+            raw["schema_version"] = 10;
+            raw["quests"] = new JObject
+            {
+                ["completed_quest_ids"] = new JArray(),
+                ["extracted_map_ids"] = new JArray(),
             };
             return raw;
         }
