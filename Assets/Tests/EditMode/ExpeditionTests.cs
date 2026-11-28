@@ -9,7 +9,7 @@ namespace Safehouse.Tests
 {
     /// <summary>
     /// The two expedition kinds from the Python build: a real-time simulated trip, and a direct node map.
-    /// Neither one reads skills or classes.
+    /// A blank Gundog sheet fights exactly as the Python rules do (see GundogCombatTests for a filled one).
     /// </summary>
     public sealed class ExpeditionTests
     {

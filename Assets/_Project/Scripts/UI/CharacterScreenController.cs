@@ -175,10 +175,9 @@ namespace Safehouse.UI
 
         private string Text(string key) => _identity.ContainsKey(key) ? _identity[key].value.Trim() : "";
 
-        private void RefreshClasses()
+        /// <summary>The class skill numbers, then what this sheet does to an expedition fight.</summary>
+        private void RefreshSkills()
         {
-            FillClassRow(_mainRow, true);
-            FillClassRow(_subRow, false);
             _skills.Clear();
             var sheet = new GundogSheet(_abilities, _main, _sub, null,
                 Enumerable.Repeat("", Gundog.CareerLines).ToList(), 0, 0, 0, "", "", "", "");
@@ -190,6 +189,46 @@ namespace Safehouse.UI
                 label.AddToClassList("text-accent");
                 _skills.Add(label);
             }
+
+            var tuning = CombatTuning();
+            if (tuning == null)
+            {
+                return;
+            }
+
+            var effects = GundogCombatRules.Describe(sheet, tuning);
+            var line = new Label("In a fight: " + (effects.Count == 0 ? "no change" : string.Join(" · ", effects)));
+            line.style.width = Length.Percent(100);
+            line.style.marginTop = 6;
+            line.AddToClassList("text-muted");
+            _skills.Add(line);
+        }
+
+        private GundogCombatNumbers _tuning;
+
+        /// <summary>gundog_combat.json, or null (no effects line) if it cannot be read.</summary>
+        private GundogCombatNumbers CombatTuning()
+        {
+            if (_tuning == null)
+            {
+                try
+                {
+                    _tuning = CombatLoader.ParseGundog(GameDataLoader.Load(GameDataFile.GundogCombat));
+                }
+                catch (GameDataException)
+                {
+                    return null;
+                }
+            }
+
+            return _tuning;
+        }
+
+        private void RefreshClasses()
+        {
+            FillClassRow(_mainRow, true);
+            FillClassRow(_subRow, false);
+            RefreshSkills();
 
             var chosenClasses = new[] { Gundog.FindClass(_main), Gundog.FindClass(_sub) }
                 .GroupBy(entry => entry.ClassId)
@@ -287,6 +326,7 @@ namespace Safehouse.UI
 
             _abilities[statId] = next;
             value.text = next.ToString();
+            RefreshSkills();
         }
 
         private VisualElement Stepper(string caption, Func<int> read, Action<int> write, int low, int high, Label value)

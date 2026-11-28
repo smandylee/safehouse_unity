@@ -47,7 +47,7 @@ namespace Safehouse.Core
 
     public sealed class Expedition
     {
-        public const int SchemaVersion = 4;
+        public const int SchemaVersion = 5;
         public const int MaxParty = 3;
         public const int MaxLogEntries = 200;
         public const int MaxLootPerCharacter = 2000;
@@ -56,7 +56,7 @@ namespace Safehouse.Core
             long startedAt, string zoneId, long zoneStartedAt, string status, string outcome,
             IReadOnlyDictionary<string, IReadOnlyList<string>> loot, IReadOnlyList<string> discarded,
             IReadOnlyList<string> log, RngState rngState, string mode, Route route, string locationId = null,
-            int nodesVisited = 0)
+            int nodesVisited = 0, IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> kills = null)
         {
             ExpeditionId = Validate.Identifier(expeditionId, "expedition_id", instance: true);
             MapId = Validate.Identifier(mapId, "map_id");
@@ -110,6 +110,23 @@ namespace Safehouse.Core
 
             LocationId = locationId;
             NodesVisited = nodesVisited;
+            var killTable = new Dictionary<string, IReadOnlyDictionary<string, int>>();
+            foreach (var pair in kills ?? new Dictionary<string, IReadOnlyDictionary<string, int>>())
+            {
+                if (!Party.Contains(pair.Key))
+                {
+                    throw new ValidationException($"Kills lists {pair.Key}, who is not in this expedition's party.");
+                }
+
+                if (pair.Value.Values.Any(count => count < 0))
+                {
+                    throw new ValidationException("A kill count cannot be negative.");
+                }
+
+                killTable[pair.Key] = pair.Value.ToDictionary(entry => entry.Key, entry => entry.Value);
+            }
+
+            Kills = killTable;
         }
 
         public string ExpeditionId { get; }
@@ -146,10 +163,17 @@ namespace Safehouse.Core
         /// </summary>
         public int NodesVisited { get; }
 
+        /// <summary>
+        /// Enemies beaten this trip, per party member then per <see cref="Enemy.EnemyId"/> (schema 5). Every member
+        /// still standing when an enemy is beaten is credited with it. Counted toward quests only on extraction.
+        /// </summary>
+        public IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Kills { get; }
+
         public Expedition With(string zoneId = null, long? zoneStartedAt = null, string status = null,
             string outcome = null, bool keepOutcome = true, Route route = null, bool keepRoute = true,
             Dictionary<string, List<string>> loot = null, List<string> discarded = null, List<string> log = null,
-            RngState rngState = null, string locationId = null, bool keepLocation = true, int? nodesVisited = null)
+            RngState rngState = null, string locationId = null, bool keepLocation = true, int? nodesVisited = null,
+            IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> kills = null)
         {
             IReadOnlyDictionary<string, IReadOnlyList<string>> lootValue = loot == null
                 ? Loot.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value.ToList())
@@ -160,7 +184,7 @@ namespace Safehouse.Core
                 lootValue, discarded ?? Discarded, log ?? Log, rngState ?? RngState, Mode,
                 keepRoute ? (route ?? Route) : route,
                 keepLocation ? (locationId ?? LocationId) : locationId,
-                nodesVisited ?? NodesVisited);
+                nodesVisited ?? NodesVisited, kills ?? Kills);
         }
     }
 
@@ -238,7 +262,12 @@ namespace Safehouse.Core
             return expedition.ZoneId != MapZones.Ids[MapZones.Ids.Count - 1];
         }
 
-        public static Fighter BuildFighter(Profile profile, GearData gear)
+        /// <summary>
+        /// One character as a fighter. With <paramref name="numbers"/> carrying <see cref="CombatNumbers.Gundog"/>,
+        /// their Gundog sheet scales firepower, damage taken and meds healing; without it, or with a blank sheet,
+        /// they fight exactly as the Python rules have it.
+        /// </summary>
+        public static Fighter BuildFighter(Profile profile, GearData gear, CombatNumbers numbers = null)
         {
             var worn = profile.Loadout.Items.ToDictionary(item => item.Slot, item => item.ItemId);
             worn.TryGetValue(LoadoutSlots.Primary, out var weaponId);
@@ -262,9 +291,26 @@ namespace Safehouse.Core
             }
 
             var max = CharacterSheet.BodyPartMaxHealth.ToDictionary(pair => pair.Key, pair => pair.Value);
+            var healPool = med == null ? 0 : med.Heal * med.Uses;
+            var firepower = CombatRules.Percent;
+            var damageTaken = CombatRules.Percent;
+            var tuning = numbers?.Gundog;
+            if (tuning != null)
+            {
+                var sheet = profile.Gundog;
+                firepower = GundogCombatRules.FirepowerPercent(sheet, weapon != null && ammo != null, tuning);
+                damageTaken = GundogCombatRules.DamageTakenPercent(sheet, tuning);
+                var heal = GundogCombatRules.HealPercent(sheet, tuning);
+                if (heal != CombatRules.Percent)
+                {
+                    healPool = healPool * heal / CombatRules.Percent;
+                }
+            }
+
             return new Fighter(profile.ProfileId, profile.DisplayName, profile.BodyParts, max, conditions,
-                weapon, ammo, gear.ArmorClasses(armorIds), med == null ? 0 : med.Heal * med.Uses,
-                med != null && med.StopsLightBleed, med != null && med.StopsHeavyBleed, med != null && med.TreatsFracture);
+                weapon, ammo, gear.ArmorClasses(armorIds), healPool,
+                med != null && med.StopsLightBleed, med != null && med.StopsHeavyBleed, med != null && med.TreatsFracture,
+                firepower, damageTaken);
         }
 
         public static int CarryLimit(Profile profile, GearData gear) =>
@@ -279,6 +325,7 @@ namespace Safehouse.Core
             var zone = map.Zone(expedition.ZoneId, expedition.Night);
             var party = expedition.Party.Select(id => fighters[id].Copy()).ToList();
             var log = expedition.Log.ToList();
+            var kills = CopyKills(expedition.Kills);
             foreach (var enemy in CombatRules.RollEncounters(zone, expedition.Night, gear, random, numbers))
             {
                 if (!party.Any(fighter => fighter.Standing))
@@ -289,6 +336,7 @@ namespace Safehouse.Core
                 var resolved = CombatRules.ResolveEncounter(party, enemy, zone.EngagementRange, random, numbers);
                 party = resolved.Party;
                 log.Add(resolved.Result.Summary());
+                CreditKill(kills, party, resolved.Result);
             }
 
             var updated = expedition.Party.Zip(party, (id, fighter) => (id, fighter))
@@ -318,7 +366,7 @@ namespace Safehouse.Core
                 status: wiped ? ExpeditionStatus.Completed : ExpeditionStatus.AwaitingChoice,
                 outcome: wiped ? "wiped" : null, keepOutcome: false,
                 loot: loot, discarded: discarded, log: Trim(log),
-                rngState: new RngState(state.Version, state.Words, state.Index, state.GaussNext));
+                rngState: new RngState(state.Version, state.Words, state.Index, state.GaussNext), kills: kills);
             return (resolvedExpedition, updated);
         }
 
@@ -336,12 +384,14 @@ namespace Safehouse.Core
             var random = expedition.RngState.Restore();
             var party = expedition.Party.Select(id => fighters[id].Copy()).ToList();
             var log = expedition.Log.ToList();
+            var kills = CopyKills(expedition.Kills);
             var chance = NightScaled(rules.PatrolPercent[zone.ZoneId], rules.PatrolNightBonusPercent, expedition.Night);
             if (party.Any(fighter => fighter.Standing) && random.RandRange(100) < chance)
             {
                 var resolved = CombatRules.ResolveEncounter(party, Enemy.Scav(numbers), zone.EngagementRange, random, numbers);
                 party = resolved.Party;
                 log.Add("Patrol: " + resolved.Result.Summary());
+                CreditKill(kills, party, resolved.Result);
             }
 
             var updated = Zip(expedition, party);
@@ -351,7 +401,7 @@ namespace Safehouse.Core
                 rngState: new RngState(state.Version, state.Words, state.Index, state.GaussNext),
                 status: wiped ? ExpeditionStatus.Completed : expedition.Status,
                 outcome: wiped ? "wiped" : expedition.Outcome,
-                nodesVisited: expedition.NodesVisited + 1);
+                nodesVisited: expedition.NodesVisited + 1, kills: kills);
             return (next, updated);
         }
 
@@ -382,6 +432,7 @@ namespace Safehouse.Core
             var random = expedition.RngState.Restore();
             var party = expedition.Party.Select(id => fighters[id].Copy()).ToList();
             var log = expedition.Log.ToList();
+            var kills = CopyKills(expedition.Kills);
             var chance = NightScaled(choice.EnemyPercent, choice.NightEnemyBonusPercent, expedition.Night);
             if (party.Any(fighter => fighter.Standing) && random.RandRange(100) < chance)
             {
@@ -395,6 +446,7 @@ namespace Safehouse.Core
                     var resolved = CombatRules.ResolveEncounter(party, enemy, zone.EngagementRange, random, numbers);
                     party = resolved.Party;
                     log.Add(resolved.Result.Summary());
+                    CreditKill(kills, party, resolved.Result);
                 }
             }
 
@@ -430,7 +482,7 @@ namespace Safehouse.Core
             var next = expedition.With(route: expedition.Route.With(nodes: nodes), loot: loot, discarded: discarded,
                 log: Trim(log), rngState: new RngState(state.Version, state.Words, state.Index, state.GaussNext),
                 status: wiped ? ExpeditionStatus.Completed : expedition.Status,
-                outcome: wiped ? "wiped" : expedition.Outcome);
+                outcome: wiped ? "wiped" : expedition.Outcome, kills: kills);
             return (next, updated);
         }
 
@@ -597,6 +649,30 @@ namespace Safehouse.Core
             }
 
             return expedition.Route.Nodes[expedition.Route.CurrentNodeId];
+        }
+
+        private static Dictionary<string, IReadOnlyDictionary<string, int>> CopyKills(
+            IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> kills) =>
+            kills.ToDictionary(pair => pair.Key,
+                pair => (IReadOnlyDictionary<string, int>)pair.Value.ToDictionary(entry => entry.Key, entry => entry.Value));
+
+        /// <summary>A beaten enemy counts as a kill for every fighter still standing after the fight.</summary>
+        private static void CreditKill(Dictionary<string, IReadOnlyDictionary<string, int>> kills,
+            IReadOnlyList<Fighter> party, EncounterResult result)
+        {
+            if (!result.Won)
+            {
+                return;
+            }
+
+            foreach (var fighter in party.Where(fighter => fighter.Standing))
+            {
+                var counts = kills.TryGetValue(fighter.CharacterId, out var existing)
+                    ? existing.ToDictionary(entry => entry.Key, entry => entry.Value)
+                    : new Dictionary<string, int>();
+                counts[result.EnemyId] = (counts.TryGetValue(result.EnemyId, out var count) ? count : 0) + 1;
+                kills[fighter.CharacterId] = counts;
+            }
         }
 
         private static List<Enemy> DirectEnemies(Zone zone, RouteNode node, GearData gear, CombatNumbers numbers)

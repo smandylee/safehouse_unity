@@ -5,7 +5,7 @@ namespace Safehouse.Core
 {
     /// <summary>
     /// Gundog Revised character-sheet vocabulary. Stored on the character for the later board game.
-    /// Expeditions and the automatic fight do not read it.
+    /// The automatic expedition fight reads it through <see cref="GundogCombatRules"/>; class arts have no fight effect.
     /// </summary>
     public static class Gundog
     {

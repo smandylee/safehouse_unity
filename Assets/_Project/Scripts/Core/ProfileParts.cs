@@ -134,26 +134,58 @@ namespace Safehouse.Core
     /// </summary>
     public sealed class QuestProgress
     {
-        public QuestProgress(IEnumerable<string> completedQuestIds, IEnumerable<string> extractedMapIds)
+        public QuestProgress(IEnumerable<string> completedQuestIds, IEnumerable<string> extractedMapIds,
+            IReadOnlyDictionary<string, int> killProgress = null)
         {
             CompletedQuestIds = Distinct(completedQuestIds, "quest id");
             ExtractedMapIds = Distinct(extractedMapIds, "map id");
+            var kills = new Dictionary<string, int>();
+            foreach (var pair in killProgress ?? new Dictionary<string, int>())
+            {
+                if (pair.Value < 0)
+                {
+                    throw new ValidationException("Quest kill progress cannot be negative.");
+                }
+
+                kills[Validate.Text(pair.Key, "kill progress key", 120)] = pair.Value;
+            }
+
+            KillProgress = kills;
         }
 
         public IReadOnlyList<string> CompletedQuestIds { get; }
         public IReadOnlyList<string> ExtractedMapIds { get; }
 
+        /// <summary>
+        /// Kills counted toward each kill objective (schema 11), keyed by <see cref="KillKey"/>. Only kills made
+        /// while the quest was available count, so an old tally never completes a newly opened quest outright.
+        /// </summary>
+        public IReadOnlyDictionary<string, int> KillProgress { get; }
+
         public static QuestProgress Blank { get; } = new QuestProgress(null, null);
+
+        /// <summary>The <see cref="KillProgress"/> key for one objective of one quest.</summary>
+        public static string KillKey(string questId, int objectiveIndex) => questId + "/" + objectiveIndex;
+
+        public int KillsFor(string questId, int objectiveIndex) =>
+            KillProgress.TryGetValue(KillKey(questId, objectiveIndex), out var count) ? count : 0;
 
         public QuestProgress WithCompleted(string questId) =>
             CompletedQuestIds.Contains(questId)
                 ? this
-                : new QuestProgress(CompletedQuestIds.Concat(new[] { questId }), ExtractedMapIds);
+                : new QuestProgress(CompletedQuestIds.Concat(new[] { questId }), ExtractedMapIds, KillProgress);
 
         public QuestProgress WithExtractedMap(string mapId) =>
             ExtractedMapIds.Contains(mapId)
                 ? this
-                : new QuestProgress(CompletedQuestIds, ExtractedMapIds.Concat(new[] { mapId }));
+                : new QuestProgress(CompletedQuestIds, ExtractedMapIds.Concat(new[] { mapId }), KillProgress);
+
+        public QuestProgress WithKills(string questId, int objectiveIndex, int count)
+        {
+            var kills = KillProgress.ToDictionary(pair => pair.Key, pair => pair.Value);
+            kills[KillKey(questId, objectiveIndex)] = count;
+            return new QuestProgress(CompletedQuestIds, ExtractedMapIds, kills);
+        }
 
         private static IReadOnlyList<string> Distinct(IEnumerable<string> ids, string label)
         {

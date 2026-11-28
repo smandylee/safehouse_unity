@@ -83,7 +83,7 @@ namespace Safehouse.Tests
             var text = Encoding.UTF8.GetString(bytes);
 
             Assert.AreNotEqual(0xEF, bytes[0], "no BOM");
-            StringAssert.StartsWith("{\n  \"schema_version\": 10,\n  \"profile_id\": ", text);
+            StringAssert.StartsWith("{\n  \"schema_version\": 11,\n  \"profile_id\": ", text);
             StringAssert.EndsWith("}\n", text);
             StringAssert.DoesNotContain("\r", text);
         }
@@ -223,7 +223,7 @@ namespace Safehouse.Tests
             var upgraded = ProfileMigrations.Upgrade(V1Document());
             var profile = ProfileSerializer.FromJson(upgraded);
 
-            Assert.AreEqual(10, upgraded["schema_version"].Value<int>());
+            Assert.AreEqual(11, upgraded["schema_version"].Value<int>());
             Assert.AreEqual("Old Save", profile.DisplayName);
             Assert.AreEqual("cpu-fan", profile.Stash.Stash.Single().ItemId, "the old test item is renamed");
             Assert.AreEqual((3, 4), (profile.Stash.Stash.Single().X, profile.Stash.Stash.Single().Y));

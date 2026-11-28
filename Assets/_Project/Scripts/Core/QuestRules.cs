@@ -16,7 +16,19 @@ namespace Safehouse.Core
             !profile.Quests.CompletedQuestIds.Contains(quest.QuestId)
             && (quest.RequiresQuestId == null || profile.Quests.CompletedQuestIds.Contains(quest.RequiresQuestId));
 
-        /// <summary>Whether one objective is currently met.</summary>
+        /// <summary>Whether objective <paramref name="index"/> of <paramref name="quest"/> is currently met.</summary>
+        public static bool ObjectiveMet(Profile profile, QuestDefinition quest, int index)
+        {
+            var objective = quest.Objectives[index];
+            return objective.Kind == QuestObjectiveKinds.Kill
+                ? profile.Quests.KillsFor(quest.QuestId, index) >= objective.Count
+                : ObjectiveMet(profile, objective);
+        }
+
+        /// <summary>
+        /// Whether one objective is currently met. A kill objective's progress belongs to its quest, so it needs
+        /// the <see cref="ObjectiveMet(Profile, QuestDefinition, int)"/> overload; here it is never met.
+        /// </summary>
         public static bool ObjectiveMet(Profile profile, QuestObjective objective)
         {
             switch (objective.Kind)
@@ -42,7 +54,8 @@ namespace Safehouse.Core
                 return $"{quest.Name} is not available.";
             }
 
-            var missing = quest.Objectives.FirstOrDefault(objective => !ObjectiveMet(profile, objective));
+            var missing = Enumerable.Range(0, quest.Objectives.Count).Where(index => !ObjectiveMet(profile, quest, index))
+                .Select(index => quest.Objectives[index]).FirstOrDefault();
             return missing == null ? null : $"{quest.Name}: objective not yet met ({Describe(missing)}).";
         }
 
@@ -111,6 +124,42 @@ namespace Safehouse.Core
             return TradingRules.WithState(withChanges, updatedState, profile);
         }
 
+        /// <summary>
+        /// Counts one extraction's kills (<see cref="Enemy.EnemyId"/> to count, made on <paramref name="mapId"/>)
+        /// toward every kill objective of every quest available right now, each capped at its target.
+        /// </summary>
+        public static Profile CreditKills(Profile profile, IEnumerable<QuestDefinition> quests, string mapId,
+            IReadOnlyDictionary<string, int> kills)
+        {
+            if (kills == null || kills.Count == 0)
+            {
+                return profile;
+            }
+
+            var progress = profile.Quests;
+            foreach (var quest in quests.Where(candidate => IsAvailable(profile, candidate)))
+            {
+                for (var index = 0; index < quest.Objectives.Count; index++)
+                {
+                    var objective = quest.Objectives[index];
+                    if (objective.Kind != QuestObjectiveKinds.Kill)
+                    {
+                        continue;
+                    }
+
+                    var earned = kills.Where(pair => objective.CountsKill(pair.Key, mapId)).Sum(pair => pair.Value);
+                    var before = progress.KillsFor(quest.QuestId, index);
+                    var after = Math.Min(objective.Count, before + earned);
+                    if (after != before)
+                    {
+                        progress = progress.WithKills(quest.QuestId, index, after);
+                    }
+                }
+            }
+
+            return progress == profile.Quests ? profile : profile.With(quests: progress);
+        }
+
         private static string Describe(QuestObjective objective)
         {
             switch (objective.Kind)
@@ -119,6 +168,8 @@ namespace Safehouse.Core
                 case QuestObjectiveKinds.ExtractFromMap: return $"extract from {objective.MapId}";
                 case QuestObjectiveKinds.SpendWithTrader: return $"spend {objective.MinSpent} with {objective.TraderId}";
                 case QuestObjectiveKinds.ReachStanding: return $"reach standing {objective.MinStanding} with {objective.TraderId}";
+                case QuestObjectiveKinds.Kill:
+                    return $"kill {objective.Count}x {objective.Enemy}" + (objective.MapId == null ? "" : $" on {objective.MapId}");
                 default: return objective.Kind;
             }
         }

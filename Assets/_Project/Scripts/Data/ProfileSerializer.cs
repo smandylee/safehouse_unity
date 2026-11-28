@@ -107,7 +107,7 @@ namespace Safehouse.Data
         }));
 
         /// <summary>
-        /// Reads a current-schema (10) profile. Older documents go through <see cref="ProfileMigrations.Upgrade"/>
+        /// Reads a current-schema (11) profile. Older documents go through <see cref="ProfileMigrations.Upgrade"/>
         /// first; anything else - including a newer schema - is refused rather than guessed at.
         /// </summary>
         public static Profile FromJson(JToken document)
@@ -182,6 +182,7 @@ namespace Safehouse.Data
         {
             ["completed_quest_ids"] = new JArray(progress.CompletedQuestIds),
             ["extracted_map_ids"] = new JArray(progress.ExtractedMapIds),
+            ["kill_progress"] = JObject.FromObject(progress.KillProgress),
         };
 
         private static QuestProgress ReadQuests(JToken token)
@@ -189,7 +190,9 @@ namespace Safehouse.Data
             var quests = Obj(token, "quests");
             return new QuestProgress(
                 Arr(quests["completed_quest_ids"], "completed_quest_ids").Select(entry => Str(entry, "quest id")),
-                Arr(quests["extracted_map_ids"], "extracted_map_ids").Select(entry => Str(entry, "map id")));
+                Arr(quests["extracted_map_ids"], "extracted_map_ids").Select(entry => Str(entry, "map id")),
+                Obj(quests["kill_progress"], "kill_progress").Properties()
+                    .ToDictionary(entry => entry.Name, entry => entry.Value.Value<int>()));
         }
 
         private static PersonalRoom ReadRoom(JToken token) =>

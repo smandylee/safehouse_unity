@@ -9,13 +9,14 @@ namespace Safehouse.Data
     /// <summary>
     /// Turns quests.json into quest definitions, checking every item_id, trader_id and map_id it names against
     /// the catalog, the traders and the maps, plus the requires_quest_id chain (unknown ids and cycles are
-    /// refused). Unity-only content, the same precedent as <see cref="LocationLoader"/>.
+    /// refused). A kill objective's enemy must be "any", "scav", or one of <c>enemyIds</c> (gear.json mob ids) when
+    /// those are given. Unity-only content, the same precedent as <see cref="LocationLoader"/>.
     /// </summary>
     public static class QuestLoader
     {
         public static IReadOnlyList<QuestDefinition> Parse(JObject document,
             IReadOnlyDictionary<string, ItemDefinition> catalog, IReadOnlyList<TraderDefinition> traders,
-            IReadOnlyDictionary<string, MapDefinition> maps)
+            IReadOnlyDictionary<string, MapDefinition> maps, IReadOnlyCollection<string> enemyIds = null)
         {
             if (!(document["quests"] is JArray rows))
             {
@@ -28,7 +29,7 @@ namespace Safehouse.Data
             {
                 foreach (var row in rows)
                 {
-                    var quest = ReadQuest(row, catalog, traderIds, maps);
+                    var quest = ReadQuest(row, catalog, traderIds, maps, enemyIds);
                     if (quests.Any(existing => existing.QuestId == quest.QuestId))
                     {
                         throw new ValidationException($"Duplicate quest_id: {quest.QuestId}.");
@@ -54,10 +55,12 @@ namespace Safehouse.Data
 
         public static IReadOnlyList<QuestDefinition> Load(IReadOnlyDictionary<string, ItemDefinition> catalog,
             IReadOnlyList<TraderDefinition> traders, IReadOnlyDictionary<string, MapDefinition> maps) =>
-            Parse(GameDataLoader.Load(GameDataFile.Quests), catalog, traders, maps);
+            Parse(GameDataLoader.Load(GameDataFile.Quests), catalog, traders, maps,
+                GearLoader.Load(catalog).Mobs.Keys.ToList());
 
         private static QuestDefinition ReadQuest(JToken token, IReadOnlyDictionary<string, ItemDefinition> catalog,
-            HashSet<string> traderIds, IReadOnlyDictionary<string, MapDefinition> maps)
+            HashSet<string> traderIds, IReadOnlyDictionary<string, MapDefinition> maps,
+            IReadOnlyCollection<string> enemyIds)
         {
             var quest = Obj(token, "Each quest");
             var id = Str(quest["quest_id"], "quest_id");
@@ -74,7 +77,7 @@ namespace Safehouse.Data
                     : Str(quest["requires_quest_id"], "requires_quest_id");
 
                 var objectives = Arr(quest["objectives"], "objectives")
-                    .Select(entry => ReadObjective(entry, catalog, traderIds, maps)).ToList();
+                    .Select(entry => ReadObjective(entry, catalog, traderIds, maps, enemyIds)).ToList();
 
                 var rewardItemIds = quest["reward_item_ids"] == null
                     ? new List<string>()
@@ -101,7 +104,8 @@ namespace Safehouse.Data
         }
 
         private static QuestObjective ReadObjective(JToken token, IReadOnlyDictionary<string, ItemDefinition> catalog,
-            HashSet<string> traderIds, IReadOnlyDictionary<string, MapDefinition> maps)
+            HashSet<string> traderIds, IReadOnlyDictionary<string, MapDefinition> maps,
+            IReadOnlyCollection<string> enemyIds)
         {
             var row = Obj(token, "Each objective");
             var kind = Str(row["type"], "objective type");
@@ -151,6 +155,28 @@ namespace Safehouse.Data
 
                     return new QuestObjective(kind, traderId: traderId,
                         minStanding: Int(row["min_standing"], "objective min_standing"));
+                }
+
+                case QuestObjectiveKinds.Kill:
+                {
+                    var enemy = Str(row["enemy"], "objective enemy");
+                    if (enemy != QuestObjectiveKinds.AnyEnemy && enemy != Enemy.ScavId
+                        && enemyIds != null && !enemyIds.Contains(enemy))
+                    {
+                        throw new ValidationException($"kill names unknown enemy {enemy}.");
+                    }
+
+                    string mapId = null;
+                    if (row["map_id"] != null && row["map_id"].Type != JTokenType.Null)
+                    {
+                        mapId = Str(row["map_id"], "objective map_id");
+                        if (!maps.ContainsKey(mapId))
+                        {
+                            throw new ValidationException($"kill names unknown map {mapId}.");
+                        }
+                    }
+
+                    return new QuestObjective(kind, enemy: enemy, count: Int(row["count"], "objective count"), mapId: mapId);
                 }
 
                 default:

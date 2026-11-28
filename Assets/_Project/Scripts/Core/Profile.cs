@@ -7,14 +7,14 @@ namespace Safehouse.Core
     /// One character, exactly as saved. Immutable: a change builds a new profile (see <see cref="With"/>),
     /// so a change that fails to save can never leave a half-changed one behind. The C# side of the Python
     /// models.Profile, plus the rig and backpack grids, which the Python save has no concept of (schema 7),
-    /// the personal room level (schema 8), the Gundog sheet (schema 9), and quest progress (schema 10).
+    /// the personal room level (schema 8), the Gundog sheet (schema 9), and quest progress (schema 10) and quest kill progress (schema 11).
     ///
     /// The constructor checks every field on its own; whether the items exist in the catalog and fit their
     /// grids needs the catalog, and is <see cref="ProfileRules.ValidateAgainstCatalog"/>.
     /// </summary>
     public sealed class Profile
     {
-        public const int SchemaVersion = 10;
+        public const int SchemaVersion = 11;
 
         public const int DefaultMoney = 500_000;
         public const int DefaultStashWidth = 10;
@@ -92,7 +92,7 @@ namespace Safehouse.Core
         public IReadOnlyDictionary<string, int> Abilities { get; }
         public PersonalRoom Room { get; }
 
-        /// <summary>Gundog Revised sheet. Not read by expeditions.</summary>
+        /// <summary>Gundog Revised sheet. Scales expedition fights via <see cref="GundogCombatRules"/>.</summary>
         public GundogSheet Gundog { get; }
 
         /// <summary>Which quests are done, and which maps have ever been extracted from. Unity-only.</summary>

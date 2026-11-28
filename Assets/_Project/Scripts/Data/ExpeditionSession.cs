@@ -108,11 +108,15 @@ namespace Safehouse.Data
         private readonly CombatNumbers _combat;
         private readonly RaidRules _raids;
         private readonly IReadOnlyDictionary<string, ItemDefinition> _catalog;
+        private readonly IReadOnlyList<QuestDefinition> _quests;
 
+        /// <param name="quests">The quest line extraction kills count toward; null or empty to count them toward none.</param>
         public ExpeditionSession(ExpeditionRepository expeditions, ProfileRepository profiles, AccountRepository accounts,
             IReadOnlyDictionary<string, MapDefinition> maps, ContainerRules containers, GearData gear,
-            CombatNumbers combat, RaidRules raids, IReadOnlyDictionary<string, ItemDefinition> catalog)
+            CombatNumbers combat, RaidRules raids, IReadOnlyDictionary<string, ItemDefinition> catalog,
+            IReadOnlyList<QuestDefinition> quests = null)
         {
+            _quests = quests ?? new QuestDefinition[0];
             _expeditions = expeditions;
             _profiles = profiles;
             _accounts = accounts;
@@ -264,8 +268,12 @@ namespace Safehouse.Data
                 }
 
                 var profile = delivery.Profiles.ContainsKey(profileId) ? delivery.Profiles[profileId] : current[profileId];
-                changed[profileId] = profile.With(status: CharacterSheet.Active,
+                profile = profile.With(status: CharacterSheet.Active,
                     quests: profile.Quests.WithExtractedMap(expedition.MapId));
+                // Kills only count once the character is out alive with them.
+                changed[profileId] = expedition.Kills.TryGetValue(profileId, out var kills)
+                    ? QuestRules.CreditKills(profile, _quests, expedition.MapId, kills)
+                    : profile;
             }
 
             var kept = new Dictionary<string, List<string>>();
@@ -291,7 +299,7 @@ namespace Safehouse.Data
             expedition.Party.ToDictionary(id => id, id => _profiles.Load(id));
 
         private Dictionary<string, Fighter> Fighters(Dictionary<string, Profile> party) =>
-            party.ToDictionary(pair => pair.Key, pair => ExpeditionRules.BuildFighter(pair.Value, _gear));
+            party.ToDictionary(pair => pair.Key, pair => ExpeditionRules.BuildFighter(pair.Value, _gear, _combat));
 
         private Dictionary<string, int> Limits(Dictionary<string, Profile> party) =>
             party.ToDictionary(pair => pair.Key, pair => ExpeditionRules.CarryLimit(pair.Value, _gear));

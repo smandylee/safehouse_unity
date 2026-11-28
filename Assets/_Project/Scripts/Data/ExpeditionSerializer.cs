@@ -54,16 +54,17 @@ namespace Safehouse.Data
                 ["route"] = expedition.Route == null ? JValue.CreateNull() : RouteJson(expedition.Route),
                 ["location_id"] = expedition.LocationId == null ? JValue.CreateNull() : new JValue(expedition.LocationId),
                 ["node_visits"] = expedition.NodesVisited,
+                ["kills"] = KillsJson(expedition.Kills),
             };
         }
 
         public static Expedition FromJson(JObject raw)
         {
             var version = raw.Value<int?>("schema_version");
-            if (version != 1 && version != 2 && version != 3 && version != Expedition.SchemaVersion)
+            if (version == null || version < 1 || version > Expedition.SchemaVersion)
             {
                 throw new ValidationException(
-                    $"Expedition file must contain schema_version 1, 2, 3 or {Expedition.SchemaVersion}.");
+                    $"Expedition file must contain schema_version 1 to {Expedition.SchemaVersion}.");
             }
 
             var legacy = version == 1;
@@ -108,7 +109,42 @@ namespace Safehouse.Data
                 raw["log"].Select(token => token.Value<string>()).ToList(),
                 new RngState(rng[0].Value<int>(), words, sequence[PythonRandom.StateLength].Value<int>(),
                     rng[2].Type == JTokenType.Null ? (double?)null : rng[2].Value<double>()),
-                resumedMode, route, locationId, nodesVisited);
+                resumedMode, route, locationId, nodesVisited, ReadKills(raw["kills"]));
+        }
+
+        private static JObject KillsJson(IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> kills)
+        {
+            var result = new JObject();
+            foreach (var pair in kills)
+            {
+                var counts = new JObject();
+                foreach (var entry in pair.Value)
+                {
+                    counts[entry.Key] = entry.Value;
+                }
+
+                result[pair.Key] = counts;
+            }
+
+            return result;
+        }
+
+        /// <summary>Schema &lt; 5 files predate kill tracking: nothing beaten so far counts.</summary>
+        private static Dictionary<string, IReadOnlyDictionary<string, int>> ReadKills(JToken token)
+        {
+            var kills = new Dictionary<string, IReadOnlyDictionary<string, int>>();
+            if (token == null || token.Type == JTokenType.Null)
+            {
+                return kills;
+            }
+
+            foreach (var property in ((JObject)token).Properties())
+            {
+                kills[property.Name] = ((JObject)property.Value).Properties()
+                    .ToDictionary(entry => entry.Name, entry => entry.Value.Value<int>());
+            }
+
+            return kills;
         }
 
         private static JToken Gauss(double? value) =>

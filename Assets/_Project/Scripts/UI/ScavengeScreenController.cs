@@ -476,10 +476,24 @@ namespace Safehouse.UI
                 _dataFolder = folder;
                 _expeditions = new ExpeditionSession(new ExpeditionRepository(folder), session.Repository,
                     session.AccountRepository, _maps, MapLoader.LoadContainers(Catalog()), GearLoader.Load(Catalog()),
-                    CombatLoader.Load(), RaidLoader.Load(), Catalog());
+                    CombatLoader.Load(), RaidLoader.Load(), Catalog(), LoadQuests());
             }
 
             return _expeditions;
+        }
+
+        /// <summary>The quest line extraction kills count toward; none if quests.json cannot be loaded.</summary>
+        private IReadOnlyList<QuestDefinition> LoadQuests()
+        {
+            try
+            {
+                return QuestLoader.Load(Catalog(), TraderLoader.Load(Catalog()), _maps);
+            }
+            catch (GameDataException error)
+            {
+                Debug.LogWarning("Quests not loaded, so kills will not count toward any: " + error.Message);
+                return new QuestDefinition[0];
+            }
         }
 
         private void EnsureData(CharacterSession session)

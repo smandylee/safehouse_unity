@@ -6,7 +6,8 @@ namespace Safehouse.Core
 {
     /// <summary>
     /// How a fight during an expedition is decided. Gear numbers come from the game; every tunable
-    /// number lives in combat.json. A fight never reads character skills or classes.
+    /// number lives in combat.json. The Gundog sheet's pull on a fight (Unity-only) lives apart in
+    /// <see cref="Gundog"/> (gundog_combat.json), and is null when that file is not loaded.
     /// </summary>
     public sealed class CombatNumbers
     {
@@ -23,7 +24,8 @@ namespace Safehouse.Core
             IReadOnlyDictionary<string, int> practicalRate, int maxSeconds,
             IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> hitLocation,
             IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> injuryChances,
-            IReadOnlyDictionary<string, int> untreatedBleedDamage, int fractureFirepowerPenaltyPercent)
+            IReadOnlyDictionary<string, int> untreatedBleedDamage, int fractureFirepowerPenaltyPercent,
+            GundogCombatNumbers gundog = null)
         {
             Weapon = weapon;
             Engagement = engagement;
@@ -47,6 +49,7 @@ namespace Safehouse.Core
             InjuryChances = injuryChances;
             UntreatedBleedDamage = untreatedBleedDamage;
             FractureFirepowerPenaltyPercent = fractureFirepowerPenaltyPercent;
+            Gundog = gundog;
         }
 
         public IReadOnlyDictionary<string, int> Weapon { get; }
@@ -71,12 +74,20 @@ namespace Safehouse.Core
         public IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> InjuryChances { get; }
         public IReadOnlyDictionary<string, int> UntreatedBleedDamage { get; }
         public int FractureFirepowerPenaltyPercent { get; }
+
+        /// <summary>How a character's Gundog sheet shifts their fighting, or null to ignore sheets entirely.</summary>
+        public GundogCombatNumbers Gundog { get; }
     }
 
     public sealed class Enemy
     {
-        public Enemy(string name, int health, int armorClass, int penetration, int damage, int fireRate, bool boss)
+        /// <summary>What a kill of this enemy counts as for quests: <see cref="ScavId"/>, or a gear.json mob id.</summary>
+        public const string ScavId = "scav";
+
+        public Enemy(string name, int health, int armorClass, int penetration, int damage, int fireRate, bool boss,
+            string enemyId = null)
         {
+            EnemyId = enemyId ?? name;
             Name = name;
             Health = health;
             ArmorClass = armorClass;
@@ -86,6 +97,7 @@ namespace Safehouse.Core
             Boss = boss;
         }
 
+        public string EnemyId { get; }
         public string Name { get; }
         public int Health { get; }
         public int ArmorClass { get; }
@@ -95,11 +107,11 @@ namespace Safehouse.Core
         public bool Boss { get; }
 
         public static Enemy FromMob(MobStats mob, bool boss = true) =>
-            new Enemy(mob.Name, mob.Health, mob.ArmorClass, mob.Penetration, mob.Damage, mob.FireRate, boss);
+            new Enemy(mob.Name, mob.Health, mob.ArmorClass, mob.Penetration, mob.Damage, mob.FireRate, boss, mob.MobId);
 
         public static Enemy Scav(CombatNumbers numbers) =>
             new Enemy(numbers.ScavName, numbers.Scav["health"], numbers.Scav["armor_class"],
-                numbers.Scav["penetration"], numbers.Scav["damage"], numbers.Scav["fire_rate"], false);
+                numbers.Scav["penetration"], numbers.Scav["damage"], numbers.Scav["fire_rate"], false, ScavId);
     }
 
     /// <summary>One character as they stand in a fight. Head or thorax at 0 downs them even if other parts remain.</summary>
@@ -108,7 +120,8 @@ namespace Safehouse.Core
         public Fighter(string characterId, string name, IReadOnlyDictionary<string, int> bodyParts,
             IReadOnlyDictionary<string, int> maxBodyParts, IReadOnlyDictionary<string, string[]> conditions,
             WeaponStats weapon, AmmoStats ammo, IReadOnlyDictionary<string, int> armorClasses, int healPool,
-            bool stopsLightBleed, bool stopsHeavyBleed, bool treatsFracture)
+            bool stopsLightBleed, bool stopsHeavyBleed, bool treatsFracture,
+            int firepowerPercent = CombatRules.Percent, int damageTakenPercent = CombatRules.Percent)
         {
             CharacterId = characterId;
             Name = name;
@@ -127,6 +140,8 @@ namespace Safehouse.Core
             StopsLightBleed = stopsLightBleed;
             StopsHeavyBleed = stopsHeavyBleed;
             TreatsFracture = treatsFracture;
+            FirepowerPercent = firepowerPercent;
+            DamageTakenPercent = damageTakenPercent;
         }
 
         public string CharacterId { get; }
@@ -142,22 +157,31 @@ namespace Safehouse.Core
         public bool StopsHeavyBleed { get; }
         public bool TreatsFracture { get; }
 
+        /// <summary>The Gundog sheet's scaling of this fighter's own firepower; 100 is none.</summary>
+        public int FirepowerPercent { get; }
+
+        /// <summary>The Gundog sheet's scaling of the damage this fighter takes; 100 is none.</summary>
+        public int DamageTakenPercent { get; }
+
         public int Health => BodyParts.Values.Sum();
         public int MaxHealth => MaxBodyParts.Values.Sum();
         public bool Standing => Health > 0 && BodyParts["head"] > 0 && BodyParts["thorax"] > 0;
         public bool Fractured => Conditions.Values.Any(list => list.Contains("fracture"));
 
         public Fighter Copy() => new Fighter(CharacterId, Name, BodyParts, MaxBodyParts, Conditions,
-            Weapon, Ammo, ArmorClasses, HealPool, StopsLightBleed, StopsHeavyBleed, TreatsFracture);
+            Weapon, Ammo, ArmorClasses, HealPool, StopsLightBleed, StopsHeavyBleed, TreatsFracture,
+            FirepowerPercent, DamageTakenPercent);
     }
 
     public sealed class EncounterResult
     {
         public EncounterResult(string enemy, bool won, int seconds, Dictionary<string, int> damage,
             string[] downed, Dictionary<string, int> healed, Dictionary<string, string> hitPart,
-            Dictionary<string, string[]> newConditions, Dictionary<string, string[]> treatedConditions)
+            Dictionary<string, string[]> newConditions, Dictionary<string, string[]> treatedConditions,
+            string enemyId = null)
         {
             Enemy = enemy;
+            EnemyId = enemyId ?? enemy;
             Won = won;
             Seconds = seconds;
             Damage = damage;
@@ -169,6 +193,10 @@ namespace Safehouse.Core
         }
 
         public string Enemy { get; }
+
+        /// <summary>The beaten enemy's <see cref="Core.Enemy.EnemyId"/> - what a win counts as a kill of.</summary>
+        public string EnemyId { get; }
+
         public bool Won { get; }
         public int Seconds { get; }
         public Dictionary<string, int> Damage { get; }
@@ -268,6 +296,11 @@ namespace Safehouse.Core
             if (fighter.Fractured)
             {
                 firepower *= (Percent - numbers.FractureFirepowerPenaltyPercent) / (double)Percent;
+            }
+
+            if (fighter.FirepowerPercent != Percent)
+            {
+                firepower *= fighter.FirepowerPercent / (double)Percent;
             }
 
             return firepower;
@@ -413,6 +446,11 @@ namespace Safehouse.Core
             var part = random.Choices(parts, parts.Select(name => (double)weights[name]).ToList());
             var armorClass = target.ArmorClasses.TryGetValue(part, out var worn) ? worn : 0;
             var incoming = EnemyFirepower(enemy, armorClass, numbers) * seconds;
+            if (target.DamageTakenPercent != Percent)
+            {
+                incoming *= target.DamageTakenPercent / (double)Percent;
+            }
+
             incoming = Math.Round(incoming * random.RandInt(numbers.SwingLow, numbers.SwingHigh) / Percent, MidpointRounding.ToEven);
             var partHealth = target.BodyParts[part];
             var hurt = Math.Max(0, partHealth - (int)incoming);
@@ -484,7 +522,8 @@ namespace Safehouse.Core
             var result = new EncounterResult(enemy.Name, won, Math.Max(1, (int)Math.Round(seconds, MidpointRounding.ToEven)),
                 new Dictionary<string, int> { [target.Name] = dealt },
                 wounded.Standing ? new string[0] : new[] { target.Name },
-                healed, new Dictionary<string, string> { [target.Name] = part }, newConditions, treatedConditions);
+                healed, new Dictionary<string, string> { [target.Name] = part }, newConditions, treatedConditions,
+                enemy.EnemyId);
             return (after, result);
         }
 
@@ -518,7 +557,8 @@ namespace Safehouse.Core
             IReadOnlyDictionary<string, string[]> conditions, int healPool) =>
             new Fighter(fighter.CharacterId, fighter.Name, bodyParts, fighter.MaxBodyParts, conditions,
                 fighter.Weapon, fighter.Ammo, fighter.ArmorClasses, healPool,
-                fighter.StopsLightBleed, fighter.StopsHeavyBleed, fighter.TreatsFracture);
+                fighter.StopsLightBleed, fighter.StopsHeavyBleed, fighter.TreatsFracture,
+                fighter.FirepowerPercent, fighter.DamageTakenPercent);
 
         private static Dictionary<string, string[]> CopyConditions(Dictionary<string, string[]> conditions)
         {

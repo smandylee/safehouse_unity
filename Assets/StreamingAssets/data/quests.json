@@ -68,6 +68,32 @@
       "reward_money": 9000,
       "reward_standing": 15,
       "reward_item_ids": []
+    },
+    {
+      "quest_id": "jaeger-scav-cull",
+      "trader_id": "jaeger",
+      "name": "Thinning the Herd",
+      "description": "Scavs are getting bold. Put five of them down, on any map, and get out alive.",
+      "requires_quest_id": null,
+      "objectives": [
+        { "type": "kill", "enemy": "scav", "count": 5 }
+      ],
+      "reward_money": 12000,
+      "reward_standing": 10,
+      "reward_item_ids": []
+    },
+    {
+      "quest_id": "jaeger-reshala",
+      "trader_id": "jaeger",
+      "name": "The Dorms Boss",
+      "description": "Reshala runs Customs like he owns it. End that.",
+      "requires_quest_id": "jaeger-scav-cull",
+      "objectives": [
+        { "type": "kill", "enemy": "bossBully", "count": 1, "map_id": "customs" }
+      ],
+      "reward_money": 60000,
+      "reward_standing": 20,
+      "reward_item_ids": []
     }
   ]
 }

@@ -9,7 +9,7 @@ namespace Safehouse.Data
     /// <summary>
     /// Steps an older save document up to the current schema, in memory. The C# side of Python migrations.py
     /// (versions 1-6, ported step for step) plus 6 to 7 (rig and backpack), 7 to 8 (personal room), 8 to 9
-    /// (Gundog sheet) and 9 to 10 (quest progress) - all Unity-only steps the Python side has no need of. Files
+    /// (Gundog sheet), 9 to 10 (quest progress) and 10 to 11 (quest kill progress) - all Unity-only steps the Python side has no need of. Files
     /// are only rewritten by a later normal save, so the previous-save backup keeps the exact older bytes.
     /// </summary>
     public static class ProfileMigrations
@@ -44,7 +44,7 @@ namespace Safehouse.Data
             new Dictionary<int, Func<JObject, JObject>>
             {
                 [1] = V1ToV2, [2] = V2ToV3, [3] = V3ToV4, [4] = V4ToV5, [5] = V5ToV6, [6] = V6ToV7, [7] = V7ToV8,
-                [8] = V8ToV9, [9] = V9ToV10,
+                [8] = V8ToV9, [9] = V9ToV10, [10] = V10ToV11,
             };
 
         /// <summary>
@@ -231,6 +231,14 @@ namespace Safehouse.Data
                 ["completed_quest_ids"] = new JArray(),
                 ["extracted_map_ids"] = new JArray(),
             };
+            return raw;
+        }
+
+        private static JObject V10ToV11(JObject raw)
+        {
+            // Kill objectives arrive with schema 11: no kills counted toward any quest yet.
+            raw["schema_version"] = 11;
+            ((JObject)raw["quests"])["kill_progress"] = new JObject();
             return raw;
         }
 

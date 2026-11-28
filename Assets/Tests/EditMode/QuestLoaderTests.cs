@@ -24,7 +24,7 @@ namespace Safehouse.Tests
 
             var quests = QuestLoader.Load(catalog, traders, maps);
 
-            Assert.AreEqual(5, quests.Count);
+            Assert.AreEqual(7, quests.Count);
             Assert.IsTrue(quests.Any(quest => quest.QuestId == "prapor-debut" && quest.RequiresQuestId == null));
             var chained = quests.Single(quest => quest.QuestId == "prapor-shootout-package");
             Assert.AreEqual("prapor-debut", chained.RequiresQuestId);

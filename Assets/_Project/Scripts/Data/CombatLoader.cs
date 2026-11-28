@@ -5,10 +5,13 @@ using Safehouse.Core;
 
 namespace Safehouse.Data
 {
-    /// <summary>Turns combat.json into <see cref="CombatNumbers"/>. The file is hand-tuned; this only checks its shape.</summary>
+    /// <summary>
+    /// Turns combat.json (plus the Unity-only gundog_combat.json) into <see cref="CombatNumbers"/>. The files are
+    /// hand-tuned; this only checks their shape.
+    /// </summary>
     public static class CombatLoader
     {
-        public static CombatNumbers Parse(JObject document)
+        public static CombatNumbers Parse(JObject document, JObject gundog = null)
         {
             var weapon = Ints(document["weapon"] as JObject, "weapon");
             var engagement = new Dictionary<string, IReadOnlyDictionary<string, int>>();
@@ -53,10 +56,31 @@ namespace Safehouse.Data
                 document["incoming"].Value<int>("enemy_skill_percent"), practical,
                 document["limits"].Value<int>("max_seconds"), hitLocation, chances,
                 Ints((JObject)injury["untreated_bleed_damage"], "bleed damage"),
-                injury.Value<int>("fracture_firepower_penalty_percent"));
+                injury.Value<int>("fracture_firepower_penalty_percent"),
+                gundog == null ? null : ParseGundog(gundog));
         }
 
-        public static CombatNumbers Load() => Parse(GameDataLoader.Load(GameDataFile.Combat));
+        public static CombatNumbers Load() =>
+            Parse(GameDataLoader.Load(GameDataFile.Combat), GameDataLoader.Load(GameDataFile.GundogCombat));
+
+        public static GundogCombatNumbers ParseGundog(JObject document)
+        {
+            int Field(string name) =>
+                document[name] != null && document[name].Type == JTokenType.Integer
+                    ? document[name].Value<int>()
+                    : throw new GameDataException($"gundog_combat.json: {name} must be an integer.");
+
+            try
+            {
+                return new GundogCombatNumbers(Field("skill_points_per_firepower_percent"),
+                    Field("firepower_percent_per_ability_point"), Field("damage_taken_percent_per_build_point"),
+                    Field("skill_points_per_heal_percent"), Field("min_percent"), Field("max_percent"));
+            }
+            catch (ValidationException error)
+            {
+                throw new GameDataException($"gundog_combat.json: {error.Message}", error);
+            }
+        }
 
         private static Dictionary<string, int> Ints(JObject raw, string label)
         {

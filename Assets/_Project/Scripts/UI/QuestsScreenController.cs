@@ -21,10 +21,10 @@ namespace Safehouse.UI
         private IReadOnlyList<TraderDefinition> _traders = new TraderDefinition[0];
         private IReadOnlyDictionary<string, MapDefinition> _maps = new Dictionary<string, MapDefinition>();
         private IReadOnlyList<QuestDefinition> _quests = new QuestDefinition[0];
+        private IReadOnlyDictionary<string, MobStats> _mobs = new Dictionary<string, MobStats>();
         private string _loadProblem;
         private IconLibrary _icons;
         private VisualElement _root;
-        private bool _visible;
 
         private TraderDefinition _trader;
 
@@ -61,6 +61,7 @@ namespace Safehouse.UI
 
             try
             {
+                _mobs = GearLoader.Load(_catalog).Mobs;
                 _quests = QuestLoader.Load(_catalog, _traders, _maps);
             }
             catch (GameDataException error)
@@ -99,14 +100,12 @@ namespace Safehouse.UI
 
         public void Show()
         {
-            _visible = true;
             _root.style.display = DisplayStyle.Flex;
             Refresh();
         }
 
         public void Hide()
         {
-            _visible = false;
             _root.style.display = DisplayStyle.None;
         }
 
@@ -243,10 +242,10 @@ namespace Safehouse.UI
                 return card;
             }
 
-            foreach (var objective in quest.Objectives)
+            for (var index = 0; index < quest.Objectives.Count; index++)
             {
-                var met = QuestRules.ObjectiveMet(profile, objective);
-                var row = new Label((met ? "✓ " : "○ ") + Describe(objective)) { pickingMode = PickingMode.Ignore };
+                var met = QuestRules.ObjectiveMet(profile, quest, index);
+                var row = new Label((met ? "✓ " : "○ ") + Describe(quest, index)) { pickingMode = PickingMode.Ignore };
                 row.AddToClassList("quest-card-objective");
                 row.AddToClassList(met ? "quest-card-objective-met" : "quest-card-objective-unmet");
                 card.Add(row);
@@ -272,8 +271,9 @@ namespace Safehouse.UI
             return card;
         }
 
-        private string Describe(QuestObjective objective)
+        private string Describe(QuestDefinition quest, int index)
         {
+            var objective = quest.Objectives[index];
             switch (objective.Kind)
             {
                 case QuestObjectiveKinds.DeliverItem:
@@ -287,6 +287,14 @@ namespace Safehouse.UI
                     return $"Spend {TradingRules.Roubles(objective.MinSpent)} with {TraderName(objective.TraderId)}";
                 case QuestObjectiveKinds.ReachStanding:
                     return $"Reach standing {objective.MinStanding} with {TraderName(objective.TraderId)}";
+                case QuestObjectiveKinds.Kill:
+                    var target = objective.Enemy == QuestObjectiveKinds.AnyEnemy ? "enemies"
+                        : objective.Enemy == Enemy.ScavId ? "Scavs"
+                        : _mobs.TryGetValue(objective.Enemy, out var mob) ? mob.Name : objective.Enemy;
+                    var where = objective.MapId == null ? ""
+                        : " on " + (_maps.TryGetValue(objective.MapId, out var killMap) ? killMap.Name : objective.MapId);
+                    var done = Profile.Quests.KillsFor(quest.QuestId, index);
+                    return $"Kill {target}{where} and extract ({done}/{objective.Count})";
                 default:
                     return objective.Kind;
             }

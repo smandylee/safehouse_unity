@@ -41,9 +41,16 @@ namespace Safehouse.Data
         /// </summary>
         public const string Quests = "quests";
 
+        /// <summary>
+        /// How a character's Gundog sheet shifts an expedition fight. Unity-only content, not copied from the
+        /// Python build: see <see cref="Safehouse.Core.GundogCombatNumbers"/>.
+        /// </summary>
+        public const string GundogCombat = "gundog_combat";
+
         public static readonly IReadOnlyList<string> All = new[]
         {
             Items, Traders, Maps, Gear, Containers, Combat, RaidNodes, MapsOverrides, Hideout, Locations, Quests,
+            GundogCombat,
         };
     }
 

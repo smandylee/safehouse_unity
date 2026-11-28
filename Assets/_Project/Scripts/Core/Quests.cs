@@ -12,6 +12,7 @@ namespace Safehouse.Core
         public const int MaxDescriptionLength = 500;
         public const int MaxDeliverCount = 1000;
         public const int MaxRewardItems = 20;
+        public const int MaxKillCount = 1000;
     }
 
     /// <summary>What a quest objective checks.</summary>
@@ -21,10 +22,14 @@ namespace Safehouse.Core
         public const string ExtractFromMap = "extract_from_map";
         public const string SpendWithTrader = "spend_with_trader";
         public const string ReachStanding = "reach_standing";
+        public const string Kill = "kill";
+
+        /// <summary>A <see cref="Kill"/> target meaning any enemy at all.</summary>
+        public const string AnyEnemy = "any";
 
         public static readonly IReadOnlyList<string> All = new[]
         {
-            DeliverItem, ExtractFromMap, SpendWithTrader, ReachStanding,
+            DeliverItem, ExtractFromMap, SpendWithTrader, ReachStanding, Kill,
         };
     }
 
@@ -35,7 +40,7 @@ namespace Safehouse.Core
     public sealed class QuestObjective
     {
         public QuestObjective(string kind, string itemId = null, int? count = null, string mapId = null,
-            string traderId = null, long? minSpent = null, int? minStanding = null)
+            string traderId = null, long? minSpent = null, int? minStanding = null, string enemy = null)
         {
             if (!QuestObjectiveKinds.All.Contains(kind))
             {
@@ -66,6 +71,12 @@ namespace Safehouse.Core
                     MinStanding = Validate.Integer(minStanding ?? 0, "objective min_standing",
                         -CharacterSheet.MaxStanding, CharacterSheet.MaxStanding);
                     break;
+                case QuestObjectiveKinds.Kill:
+                    // Mob ids are gear.json's own (bossBully, ...), so text rather than a lowercase identifier.
+                    Enemy = Validate.Text(enemy, "objective enemy", 60);
+                    Count = Validate.Integer(count ?? 0, "objective count", 1, QuestLimits.MaxKillCount);
+                    MapId = string.IsNullOrEmpty(mapId) ? null : Validate.Identifier(mapId, "objective map_id");
+                    break;
             }
         }
 
@@ -76,6 +87,18 @@ namespace Safehouse.Core
         public string TraderId { get; }
         public long MinSpent { get; }
         public int MinStanding { get; }
+
+        /// <summary>
+        /// For <see cref="QuestObjectiveKinds.Kill"/>: <see cref="QuestObjectiveKinds.AnyEnemy"/>,
+        /// <see cref="Core.Enemy.ScavId"/>, or a gear.json mob id. <see cref="MapId"/> is null for "on any map".
+        /// </summary>
+        public string Enemy { get; }
+
+        /// <summary>Whether a kill of <paramref name="enemyId"/> on <paramref name="mapId"/> counts toward this objective.</summary>
+        public bool CountsKill(string enemyId, string mapId) =>
+            Kind == QuestObjectiveKinds.Kill
+            && (Enemy == QuestObjectiveKinds.AnyEnemy || Enemy == enemyId)
+            && (MapId == null || MapId == mapId);
     }
 
     /// <summary>
