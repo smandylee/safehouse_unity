@@ -1288,7 +1288,7 @@ namespace Safehouse.UI
             if (art != null)
             {
                 _swatchSelected.style.backgroundImage = Background.FromTexture2D(art);
-                _swatchSelected.style.unityBackgroundScaleMode = ScaleMode.ScaleToFit;
+                BackgroundScale.Set(_swatchSelected.style, ScaleMode.ScaleToFit);
             }
             else
             {

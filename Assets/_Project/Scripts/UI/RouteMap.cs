@@ -58,7 +58,7 @@ namespace Safehouse.UI
             if (texture != null)
             {
                 plate.style.backgroundImage = Background.FromTexture2D(texture);
-                plate.style.unityBackgroundScaleMode = ScaleMode.ScaleAndCrop;
+                BackgroundScale.Set(plate.style, ScaleMode.ScaleAndCrop);
             }
 
             Add(plate);
@@ -169,7 +169,7 @@ namespace Safehouse.UI
             if (art != null)
             {
                 face.style.backgroundImage = Background.FromTexture2D(art);
-                face.style.unityBackgroundScaleMode = ScaleMode.ScaleToFit;
+                BackgroundScale.Set(face.style, ScaleMode.ScaleToFit);
             }
 
             token.Add(face);
