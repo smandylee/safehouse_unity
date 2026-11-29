@@ -59,9 +59,9 @@ namespace Safehouse.Core
         /// </summary>
         public static readonly IReadOnlyList<(string Id, string Name)> WeaponChoices = new[]
         {
-            ("pistol", "권총"), ("smg", "기관단총"), ("assault-rifle", "돌격소총"), ("carbine", "카빈"),
-            ("shotgun", "산탄총"), ("marksman", "지정사수소총"), ("bolt-action", "볼트액션 소총"),
-            ("machine-gun", "기관총"), ("special", "특수화기"), (UnarmedChoice, "맨손(격투)"),
+            ("pistol", "Pistol"), ("smg", "SMG"), ("assault-rifle", "Assault rifle"), ("carbine", "Carbine"),
+            ("shotgun", "Shotgun"), ("marksman", "Marksman rifle"), ("bolt-action", "Bolt-action rifle"),
+            ("machine-gun", "Machine gun"), ("special", "Special weapon"), (UnarmedChoice, "Bare hands"),
         };
 
         /// <summary>A weapon choice as the player reads it.</summary>
@@ -70,160 +70,170 @@ namespace Safehouse.Core
 
         public static readonly IReadOnlyList<GundogStat> Abilities = new[]
         {
-            new GundogStat(Strength, "근력"),
-            new GundogStat(Dexterity, "재주"),
-            new GundogStat(Agility, "민첩"),
-            new GundogStat(Intellect, "지력"),
-            new GundogStat(Sense, "감각"),
-            new GundogStat(Charisma, "매력"),
-            new GundogStat(Build, "체격"),
-            new GundogStat(Looks, "외견"),
+            new GundogStat(Strength, "Strength", "STR"),
+            new GundogStat(Dexterity, "Dexterity", "DEX"),
+            new GundogStat(Agility, "Agility", "AGI"),
+            new GundogStat(Intellect, "Intellect", "INT"),
+            new GundogStat(Sense, "Sense", "SEN"),
+            new GundogStat(Charisma, "Charisma", "CHA"),
+            new GundogStat(Build, "Build", "BLD"),
+            new GundogStat(Looks, "Looks", "LKS"),
         };
 
         /// <summary>Skill families, in the same order as each class's modifier row.</summary>
         public static readonly IReadOnlyList<GundogFamily> Families = new[]
         {
-            Family("shooting", "사격계", (Strength, 1), (Dexterity, 1), (Intellect, 1), (Sense, 1)),
-            Family("melee", "격투계", (Strength, 3), (Agility, 1)),
-            Family("athletics", "운동계", (Agility, 3), (Strength, 1)),
-            Family("perception", "지각계", (Sense, 3), (Intellect, 1)),
-            Family("negotiation", "교섭계", (Charisma, 3), (Intellect, 1)),
-            Family("education", "교양계", (Intellect, 3), (Charisma, 1)),
-            Family("technique", "기술계", (Dexterity, 3), (Intellect, 1)),
+            Family("shooting", "Shooting", (Strength, 1), (Dexterity, 1), (Intellect, 1), (Sense, 1)),
+            Family("melee", "Melee", (Strength, 3), (Agility, 1)),
+            Family("athletics", "Athletics", (Agility, 3), (Strength, 1)),
+            Family("perception", "Perception", (Sense, 3), (Intellect, 1)),
+            Family("negotiation", "Negotiation", (Charisma, 3), (Intellect, 1)),
+            Family("education", "Education", (Intellect, 3), (Charisma, 1)),
+            Family("technique", "Technique", (Dexterity, 3), (Intellect, 1)),
         };
 
         public static readonly IReadOnlyList<GundogSkill> Skills = new[]
         {
-            Skill("handgun", "핸드건", "shooting"),
+            Skill("handgun", "Handgun", "shooting"),
             Skill("smg", "SMG", "shooting"),
-            Skill("rifle", "라이플", "shooting"),
-            Skill("heavy", "중화기", "shooting"),
-            Skill("sniping", "저격", "shooting"),
-            Skill("martial_arts", "격투", "melee"),
-            Skill("weapon_combat", "무기전투", "melee"),
-            Skill("throwing", "투척", "melee"),
-            Skill("toughness", "강인함", "melee"),
-            Skill(AthleticsSkill, "운동", "athletics"),
-            Skill("urban_ops", "시가지행동", "athletics"),
-            Skill("field_ops", "국지행동", "athletics"),
-            Skill("awareness", "상황파악", "perception"),
-            Skill("detect", "감지", "perception"),
-            Skill("willpower", "정신력", "perception"),
-            Skill("persuasion", "교섭술", "negotiation"),
-            Skill("psychology", "심리학", "negotiation"),
-            Skill("procurement", "조달", "negotiation"),
-            Skill("tactics", "전술", "education"),
-            Skill("info_processing", "정보처리", "education", "operator"),
-            Skill("survival", "서바이벌", "education"),
-            Skill("knowledge", "지식", "education"),
-            Skill("language", "언어", "education"),
-            Skill("art", "예술", "education"),
-            Skill("sleight", "손감각", "technique"),
-            Skill("mechanics", "메카닉", "technique", "mechanic"),
-            Skill("explosives", "폭발물", "technique", "mechanic"),
-            Skill("medicine", "의료", "technique", "medic"),
-            Skill("comms", "통신", "technique", "operator"),
-            Skill("piloting", "조종", "technique"),
+            Skill("rifle", "Rifle", "shooting"),
+            Skill("heavy", "Heavy Weapons", "shooting"),
+            Skill("sniping", "Sniping", "shooting"),
+            Skill("martial_arts", "Martial Arts", "melee"),
+            Skill("weapon_combat", "Melee Weapons", "melee"),
+            Skill("throwing", "Throwing", "melee"),
+            Skill("toughness", "Toughness", "melee"),
+            Skill(AthleticsSkill, "Athletics", "athletics"),
+            Skill("urban_ops", "Urban Ops", "athletics"),
+            Skill("field_ops", "Field Ops", "athletics"),
+            Skill("awareness", "Awareness", "perception"),
+            Skill("detect", "Detection", "perception"),
+            Skill("willpower", "Willpower", "perception"),
+            Skill("persuasion", "Persuasion", "negotiation"),
+            Skill("psychology", "Psychology", "negotiation"),
+            Skill("procurement", "Procurement", "negotiation"),
+            Skill("tactics", "Tactics", "education"),
+            Skill("info_processing", "Info Processing", "education", "operator"),
+            Skill("survival", "Survival", "education"),
+            Skill("knowledge", "Knowledge", "education"),
+            Skill("language", "Languages", "education"),
+            Skill("art", "Art", "education"),
+            Skill("sleight", "Sleight of Hand", "technique"),
+            Skill("mechanics", "Mechanics", "technique", "mechanic"),
+            Skill("explosives", "Explosives", "technique", "mechanic"),
+            Skill("medicine", "Medicine", "technique", "medic"),
+            Skill("comms", "Comms", "technique", "operator"),
+            Skill("piloting", "Piloting", "technique"),
         };
+
+        // Timings, as the art cards print them.
+        private const string Passive = "Passive";
+        private const string BeforeRoll = "Before roll";
+        private const string AfterRoll = "After roll";
+        private const string BeforeDamage = "Before damage";
+        private const string AfterDamage = "After damage";
+        private const string TacticsCheck = "Tactics check";
+        private const string ActionCheck = "Action check";
+        private const string AnyTime = "Any time";
 
         public static readonly IReadOnlyList<GundogClass> Classes = new[]
         {
-            Class("assault", "어설트", "ASSAULT",
+            Class("assault", "Assault", "ASSAULT",
                 new[] { 30, 20, 15, 10, 10, 10, 10 }, new[] { 20, 15, 15, 10, 10, 10, 10 },
-                Art("건 액션", "행동 체크", "행동과 별도로 [사격]을 한 번 더 한다."),
-                Art("퀵 드로우", "전술 체크", "그 라운드 가장 먼저 행동하고 반드시 사격한다. 드로우 마이너스 없음."),
-                Art("컴뱃 센스", "—", "행동 순서를 〈상황파악〉으로 정한다. 방어구의 〈상황파악〉 마이너스 10 감소."),
-                Art("컴뱃 무브", "—", "행동 체크마다 간이행동을 하나 더 한다."),
-                Art("슈어 샷", "굴림 전", "사격계(저격 제외) 성공률 +20%, 1라운드."),
-                Art("스페이스 퍼셉션", "언제나", "〈상황파악〉 +20%, 1라운드."),
-                Art("나인 라이브스", "대미지 굴림 전", "자신이 받는 관통D를 비관통D로 바꾼다."),
-                Art("페이틀 샷", "굴림 후", "사격계(저격 제외) 달성치 +7. 20 이상이면 크리티컬.")),
-            Class("operator", "오퍼레이터", "OPERATOR",
+                Art("Gun Action", ActionCheck, "One more shooting attack, apart from the action."),
+                Art("Quick Draw", TacticsCheck, "Act first this round and shoot. No draw penalty."),
+                Art("Combat Sense", Passive, "Roll initiative on Awareness. Armor's Awareness penalty is 10 smaller."),
+                Art("Combat Move", Passive, "One extra simple action per action check."),
+                Art("Sure Shot", BeforeRoll, "Shooting (not Sniping) +20% for one round."),
+                Art("Space Perception", AnyTime, "Awareness +20% for one round."),
+                Art("Nine Lives", BeforeDamage, "Incoming penetrating damage uses the non-penetrating dice."),
+                Art("Fatal Shot", AfterRoll, "Shooting (not Sniping) achievement +7; 20 or more is a critical.")),
+            Class("operator", "Operator", "OPERATOR",
                 new[] { 10, 10, 10, 10, 15, 30, 20 }, new[] { 10, 10, 10, 10, 10, 20, 20 },
-                Art("어드바이스", "굴림 전", "다른 한 명의 지정 기능 +20%, 1라운드."),
-                Art("워킹 매뉴얼", "굴림 전", "어떤 판정이든 〈지식〉으로 대신한다(레벨 가산 없음, 전문 -50% 없음)."),
-                Art("일렉트로닉스", "굴림 전", "〈통신〉 +20%, 1라운드."),
-                Art("컴퓨터 브레인", "굴림 후", "〈정보처리〉 달성치 +7. 20 이상이면 크리티컬."),
-                Art("테크니컬 위저드", "굴림 후", "〈통신〉 달성치 +7. 20 이상이면 크리티컬."),
-                Art("파운트 오브 널리지", "굴림 전", "〈지식〉〈언어〉〈조달〉 +20%, 1라운드."),
-                Art("플로우 디텍션", "굴림 전", "대상 한 명의 지정 기능 -20%, 1라운드."),
-                Art("매스매티컬 브레인", "굴림 전", "〈정보처리〉 +20%, 1라운드.")),
-            Class("commander", "커맨더", "COMMANDER",
+                Art("Advice", BeforeRoll, "Another member's chosen skill +20% for one round."),
+                Art("Working Manual", BeforeRoll, "Use Knowledge for any check (no level bonus, no specialty penalty)."),
+                Art("Electronics", BeforeRoll, "Comms +20% for one round."),
+                Art("Computer Brain", AfterRoll, "Info Processing achievement +7; 20 or more is a critical."),
+                Art("Technical Wizard", AfterRoll, "Comms achievement +7; 20 or more is a critical."),
+                Art("Fount of Knowledge", BeforeRoll, "Knowledge, Languages and Procurement +20% for one round."),
+                Art("Flaw Detection", BeforeRoll, "One target's chosen skill -20% for one round."),
+                Art("Mathematical Brain", BeforeRoll, "Info Processing +20% for one round.")),
+            Class("commander", "Commander", "COMMANDER",
                 new[] { 25, 10, 10, 10, 20, 20, 10 }, new[] { 20, 10, 10, 10, 15, 15, 10 },
-                Art("아웃 제너럴", "굴림 후", "〈전술〉 달성치 +7. 20 이상이면 크리티컬."),
-                Art("어택 포메이션", "전술 체크", "팀 전원의 명중 +10%, 1라운드."),
-                Art("커버 포메이션", "전술 체크", "팀 전원을 노리는 공격의 명중 -10%, 1라운드."),
-                Art("킬링 익스프레션", "굴림 후", "〈교섭술〉〈조달〉 달성치 +7. 20 이상이면 크리티컬."),
-                Art("컨피던스", "굴림 전", "〈교섭술〉〈조달〉 +20%, 1라운드."),
-                Art("택티컬 센스", "굴림 전", "〈전술〉 +20%, 1라운드."),
-                Art("프론트 액션", "굴림 후", "아군의 펌블을 실패로, 또는 크리티컬을 일반 성공으로 바꾼다."),
-                Art("펩 토크", "굴림 후", "아군이 실패한 판정을 다시 굴린다(펌블 제외).")),
-            Class("scout", "스카우트", "SCOUT",
+                Art("Outgeneral", AfterRoll, "Tactics achievement +7; 20 or more is a critical."),
+                Art("Attack Formation", TacticsCheck, "The whole team hits at +10% for one round."),
+                Art("Cover Formation", TacticsCheck, "Attacks on the team are -10% for one round."),
+                Art("Killing Expression", AfterRoll, "Persuasion or Procurement achievement +7; 20 or more is a critical."),
+                Art("Confidence", BeforeRoll, "Persuasion and Procurement +20% for one round."),
+                Art("Tactical Sense", BeforeRoll, "Tactics +20% for one round."),
+                Art("Front Action", AfterRoll, "An ally's fumble becomes a failure, or a critical a plain success."),
+                Art("Pep Talk", AfterRoll, "An ally rerolls a failed check (not a fumble).")),
+            Class("scout", "Scout", "SCOUT",
                 new[] { 10, 10, 25, 20, 10, 15, 15 }, new[] { 10, 10, 20, 20, 10, 10, 10 },
-                Art("어큐트 센스", "굴림 전", "〈감지〉 +20%, 1라운드."),
-                Art("아크로바틱 피트", "굴림 전", "운동계 +20%, 1라운드."),
-                Art("서바이벌 스킬", "굴림 전", "〈서바이벌〉〈손감각〉 +20%, 1라운드."),
-                Art("식스 센스", "굴림 후", "〈감지〉 달성치 +7. 20 이상이면 크리티컬."),
-                Art("님블 핑거", "굴림 후", "〈서바이벌〉〈손감각〉 달성치 +7. 20 이상이면 크리티컬."),
-                Art("페더 풋", "굴림 후", "운동계 달성치 +7. 20 이상이면 크리티컬."),
-                Art("풋 워크", "언제나", "이동 방법에 따른 성공률 마이너스를 무시한다, 1라운드."),
-                Art("리플렉스", "언제나", "다음 행동을 잃지 않고 회피행동을 한다, 1라운드.")),
-            Class("sniper", "스나이퍼", "SNIPER",
+                Art("Acute Sense", BeforeRoll, "Detection +20% for one round."),
+                Art("Acrobatic Feat", BeforeRoll, "Athletics family +20% for one round."),
+                Art("Survival Skill", BeforeRoll, "Survival and Sleight of Hand +20% for one round."),
+                Art("Sixth Sense", AfterRoll, "Detection achievement +7; 20 or more is a critical."),
+                Art("Nimble Finger", AfterRoll, "Survival or Sleight of Hand achievement +7; 20 or more is a critical."),
+                Art("Feather Foot", AfterRoll, "Athletics family achievement +7; 20 or more is a critical."),
+                Art("Footwork", AnyTime, "Ignore the movement-method penalty for one round."),
+                Art("Reflex", AnyTime, "Evade without losing the next action, for one round.")),
+            Class("sniper", "Sniper", "SNIPER",
                 new[] { 30, 10, 20, 15, 10, 10, 10 }, new[] { 20, 10, 15, 15, 10, 10, 10 },
-                Art("샤프 슈터", "굴림 전", "〈라이플〉〈저격〉 +20%, 1라운드(슈어 샷과 중복 불가)."),
-                Art("시리어스 운즈", "대미지 굴림 후", "라이플·저격 공격으로 생긴 대미지 패널티 2D9 -5."),
-                Art("스톤 콜드", "굴림 후", "〈정신력〉 달성치 +7. 20 이상이면 크리티컬."),
-                Art("트랭퀼리티", "굴림 전", "〈정신력〉 +20%, 1라운드."),
-                Art("핀홀 샷", "대미지 굴림 전", "라이플·저격 공격에서 방어구 하나의 방어치를 0으로 본다."),
-                Art("필드 크래프트", "굴림 전", "〈시가지행동〉〈국지행동〉 +20%, 1라운드."),
-                Art("불스 아이", "굴림 전", "〈저격〉의 부위 공격 수정을 ±0으로 한다, 1라운드."),
-                Art("원 샷 원 킬", "굴림 후", "사격계 달성치 +7. 20 이상이면 크리티컬.")),
-            Class("medic", "메딕", "MEDIC",
+                Art("Sharp Shooter", BeforeRoll, "Rifle and Sniping +20% for one round (not with Sure Shot)."),
+                Art("Serious Wounds", AfterDamage, "Damage-penalty roll -5 for a rifle or sniping hit."),
+                Art("Stone Cold", AfterRoll, "Willpower achievement +7; 20 or more is a critical."),
+                Art("Tranquility", BeforeRoll, "Willpower +20% for one round."),
+                Art("Pinhole Shot", BeforeDamage, "A rifle or sniping hit ignores one armor's protection."),
+                Art("Field Craft", BeforeRoll, "Urban Ops and Field Ops +20% for one round."),
+                Art("Bull's Eye", BeforeRoll, "Sniping called-shot modifier becomes +0 for one round."),
+                Art("One Shot One Kill", AfterRoll, "Shooting achievement +7; 20 or more is a critical.")),
+            Class("medic", "Medic", "MEDIC",
                 new[] { 10, 10, 10, 10, 20, 15, 30 }, new[] { 10, 10, 10, 10, 15, 15, 20 },
-                Art("아스클레피오스", "굴림 후", "〈의료〉 달성치 +7. 20 이상이면 크리티컬."),
-                Art("애널라이즈", "굴림 전", "〈교섭술〉〈심리학〉 +20%, 1라운드."),
-                Art("카운터 플롯", "언제나", "다른 이의 성공한 판정을 다시 굴리게 한다(크리티컬 제외)."),
-                Art("섬즈 업", "언제나", "다른 이가 이미 쓴 클래스 아츠 하나를 다시 쓸 수 있게 한다."),
-                Art("퍼스트 에이드", "행동 체크", "한 번의 행동으로 의료행동 두 번. 전투 중 의료행동 허용."),
-                Art("프로파일링", "굴림 후", "〈교섭술〉〈심리학〉 달성치 +7. 20 이상이면 크리티컬."),
-                Art("메디컬 사이언스", "굴림 전", "〈의료〉 +20%, 1라운드."),
-                Art("리바이브", "행동 체크", "사망한 대상이 치사 판정을 다시 한다. 성공하면 기절 상태로 살아난다.")),
-            Class("mechanic", "메카닉", "MECHANIC",
+                Art("Asclepius", AfterRoll, "Medicine achievement +7; 20 or more is a critical."),
+                Art("Analyze", BeforeRoll, "Persuasion and Psychology +20% for one round."),
+                Art("Counter Plot", AnyTime, "Make someone reroll a successful check (not a critical)."),
+                Art("Thumbs Up", AnyTime, "Let another member use one spent class art again."),
+                Art("First Aid", ActionCheck, "Two medical actions in one action; allowed in combat."),
+                Art("Profiling", AfterRoll, "Persuasion or Psychology achievement +7; 20 or more is a critical."),
+                Art("Medical Science", BeforeRoll, "Medicine +20% for one round."),
+                Art("Revive", ActionCheck, "A dead member retries the lethal check; on a success they live, knocked out.")),
+            Class("mechanic", "Mechanic", "MECHANIC",
                 new[] { 10, 10, 10, 20, 10, 15, 30 }, new[] { 10, 10, 10, 15, 10, 15, 20 },
-                Art("앤티도트", "굴림 후", "대상 판정의 달성치 -3."),
-                Art("커스터마이즈", "굴림 후", "대상 판정의 달성치 +3."),
-                Art("이베이시브 액션", "언제나", "자신이 모는 탈것을 노리는 공격 -20%, 탈것 회피 +20%, 1라운드."),
-                Art("스턴트", "굴림 후", "〈조종〉 달성치 +7. 20 이상이면 크리티컬."),
-                Art("데프트 핑거", "굴림 전", "〈메카닉〉〈폭발물〉 +20%, 1라운드."),
-                Art("드라이빙 테크닉", "굴림 전", "〈조종〉 +20%, 1라운드."),
-                Art("브릿지 오브 골드", "굴림 전", "제한지형을 일반지형으로 본다, 1라운드."),
-                Art("룰 오브 섬", "굴림 후", "〈메카닉〉〈폭발물〉 달성치 +7. 20 이상이면 크리티컬.")),
-            Class("grappler", "그래플러", "GRAPPLER",
+                Art("Antidote", AfterRoll, "A target's achievement -3."),
+                Art("Customize", AfterRoll, "A target's achievement +3."),
+                Art("Evasive Action", AnyTime, "Attacks on your vehicle -20%, its evasion +20%, for one round."),
+                Art("Stunt", AfterRoll, "Piloting achievement +7; 20 or more is a critical."),
+                Art("Deft Finger", BeforeRoll, "Mechanics and Explosives +20% for one round."),
+                Art("Driving Technique", BeforeRoll, "Piloting +20% for one round."),
+                Art("Bridge of Gold", BeforeRoll, "Treat restricted terrain as normal for one round."),
+                Art("Rule of Thumb", AfterRoll, "Mechanics or Explosives achievement +7; 20 or more is a critical.")),
+            Class("grappler", "Grappler", "GRAPPLER",
                 new[] { 10, 30, 20, 15, 10, 10, 10 }, new[] { 10, 20, 15, 15, 10, 10, 10 },
-                Art("알카난", "행동 체크", "행동과 별도로 [격투]를 한 번 더 한다."),
-                Art("거합술", "전술 체크", "그 라운드 가장 먼저 행동하고 반드시 격투한다. 드로우 마이너스 없음."),
-                Art("스러스트 앤 패리", "언제나", "다음 행동을 잃지 않고 격투 공격을 회피한다, 1라운드."),
-                Art("녹 다운", "대미지 굴림 전", "근접무기 공격의 대미지 대신 〈강인함〉 판정: 실패 기절, 성공 몽롱함."),
-                Art("피니시 블로우", "굴림 후", "격투계(강인함 제외) 달성치 +7. 20 이상이면 크리티컬."),
-                Art("파 시어", "언제나", "자신을 노리는 공격 -20%, 자신의 회피 +20%, 1라운드."),
-                Art("마샬 아츠", "굴림 전", "격투계(강인함 제외) +20%, 1라운드."),
-                Art("마스터즈", "—", "지정한 무기(격투는 타·투·극 각각)의 비관통D·관통D +1D6. 다른 무기로 여러 번 습득 가능.",
+                Art("Arcanan", ActionCheck, "One more melee attack, apart from the action."),
+                Art("Iai", TacticsCheck, "Act first this round and strike. No draw penalty."),
+                Art("Thrust and Parry", AnyTime, "Evade a melee attack without losing the next action, for one round."),
+                Art("Knockdown", BeforeDamage, "Instead of melee-weapon damage, the target checks Toughness: knocked out on a failure, dazed on a success."),
+                Art("Finish Blow", AfterRoll, "Melee (not Toughness) achievement +7; 20 or more is a critical."),
+                Art("Far Seer", AnyTime, "Attacks on you -20% and your evasion +20%, for one round."),
+                Art("Martial Arts Mastery", BeforeRoll, "Melee (not Toughness) +20% for one round."),
+                Art("Masters", Passive, "+1D6 to both damage dice with the chosen weapon. Can be taken again for other weapons.",
                     GundogArtChoice.Weapon)),
         };
 
         /// <summary>Common arts: anyone may take them, in place of a main-class or sub-class pick.</summary>
         public static readonly IReadOnlyList<GundogArt> CommonArts = new[]
         {
-            Common(1, "아다만시", "언제나", "기절·몽롱함에서 회복한다(내구력 0 이하의 기절은 불가)."),
-            Common(2, "어프렌티스", "—", "지정한 클래스 전문 기능 하나의 -50%가 -20%가 된다.", GundogArtChoice.SpecialtySkill),
-            Common(3, "엔돌핀", "언제나", "1라운드 동안 컨디션에 의한 성공률 마이너스를 모두 없앤다."),
-            Common(4, "오프 핸드 트레이닝", "—", "주로 쓰지 않는 손을 써도 마이너스가 없다."),
-            Common(5, "캐퍼시티 업", "—", "CP틀이 1행 1열 늘어난다. 한 번만 습득 가능.", once: true),
-            Common(6, "샷 버스트", "—", "연사만 되는 총으로 점사·2점사를 할 수 있다."),
-            Common(7, "터프니스", "—", "내구력 +5."),
-            Common(8, "네트워크", "언제나", "이번 미션 동안 커넥션 하나를 얻는다."),
-            Common(9, "페이버릿 웨폰", "굴림 후", "지정한 무기로 한 성공 판정을 다시 굴린다.", GundogArtChoice.Weapon),
-            Common(10, "미들 네임", "굴림 전", "지정한 기능 하나에 +10%, 1라운드.", GundogArtChoice.Skill),
+            Common(1, "Adamancy", AnyTime, "Recover from being knocked out or dazed (not a knockout at 0 durability or below)."),
+            Common(2, "Apprentice", Passive, "One chosen class-specialty skill's -50% becomes -20%.", GundogArtChoice.SpecialtySkill),
+            Common(3, "Endorphin", AnyTime, "Ignore every condition penalty for one round."),
+            Common(4, "Off-hand Training", Passive, "No penalty for using the off hand."),
+            Common(5, "Capacity Up", Passive, "The CP frame gains a row and a column. Taken once only.", once: true),
+            Common(6, "Shot Burst", Passive, "Full-auto-only guns may fire bursts."),
+            Common(7, "Toughness Training", Passive, "Durability +5."),
+            Common(8, "Network", AnyTime, "Gain one connection for this mission."),
+            Common(9, "Favorite Weapon", AfterRoll, "Reroll a check made with the chosen weapon.", GundogArtChoice.Weapon),
+            Common(10, "Middle Name", BeforeRoll, "One chosen skill +10% for one round.", GundogArtChoice.Skill),
         };
 
         public static IEnumerable<GundogArt> AllArts => Classes.SelectMany(entry => entry.Arts).Concat(CommonArts);
@@ -267,14 +277,18 @@ namespace Safehouse.Core
 
     public sealed class GundogStat
     {
-        public GundogStat(string statId, string name)
+        public GundogStat(string statId, string name, string shortName = null)
         {
             StatId = statId;
             Name = name;
+            Short = shortName ?? name;
         }
 
         public string StatId { get; }
         public string Name { get; }
+
+        /// <summary>Three-letter tag: STR, DEX, ...</summary>
+        public string Short { get; }
     }
 
     /// <summary>A skill family: its class-modifier slot and its base-modifier formula (sum of ability × weight).</summary>
@@ -585,7 +599,7 @@ namespace Safehouse.Core
                 CheckChoice(art, pick.Choice);
                 if (!seen.Add(pick) || (art.Once && chosen.Count(other => other.ArtId == art.ArtId) > 1))
                 {
-                    throw new ValidationException($"《{art.Name}》 is already taken" +
+                    throw new ValidationException($"{art.Name} is already taken" +
                         (art.Choice == GundogArtChoice.None || art.Once ? "." : " for that choice."));
                 }
             }
@@ -619,26 +633,26 @@ namespace Safehouse.Core
                 case GundogArtChoice.None:
                     if (choice.Length > 0)
                     {
-                        throw new ValidationException($"《{art.Name}》 does not designate anything.");
+                        throw new ValidationException($"{art.Name} does not designate anything.");
                     }
 
                     break;
                 case GundogArtChoice.Skill:
                     if (Gundog.FindSkill(choice) == null)
                     {
-                        throw new ValidationException($"《{art.Name}》 needs a skill.");
+                        throw new ValidationException($"{art.Name} needs a skill.");
                     }
 
                     break;
                 case GundogArtChoice.SpecialtySkill:
                     if (Gundog.FindSkill(choice)?.IsSpecialty != true)
                     {
-                        throw new ValidationException($"《{art.Name}》 needs a class specialty skill.");
+                        throw new ValidationException($"{art.Name} needs a class specialty skill.");
                     }
 
                     break;
                 case GundogArtChoice.Weapon:
-                    Validate.Text(choice, $"《{art.Name}》 weapon", Gundog.MaxLineLength);
+                    Validate.Text(choice, $"{art.Name} weapon", Gundog.MaxLineLength);
                     break;
             }
         }
@@ -660,7 +674,7 @@ namespace Safehouse.Core
                 var cap = LevelCap(Abilities, skill);
                 if (level < 0 || level > cap)
                 {
-                    throw new ValidationException($"〈{skill.Name}〉 level must be 0-{cap}.");
+                    throw new ValidationException($"{skill.Name} level must be 0-{cap}.");
                 }
 
                 return level;
@@ -680,7 +694,7 @@ namespace Safehouse.Core
             var band = Gundog.BuildRange(result[Gundog.Strength]);
             if (result[Gundog.Build] < band.Min || result[Gundog.Build] > band.Max)
             {
-                throw new ValidationException($"체격 must be {band.Min}-{band.Max} with 근력 {result[Gundog.Strength]}.");
+                throw new ValidationException($"Build must be {band.Min}-{band.Max} with Strength {result[Gundog.Strength]}.");
             }
 
             return result;

@@ -12,9 +12,9 @@ namespace Safehouse.UI.Chrome
     public partial class GridBackground : VisualElement
     {
         [UxmlAttribute] public float Pitch { get; set; } = 48f;
-        [UxmlAttribute] public Color FillColor { get; set; } = new Color(0.071f, 0.082f, 0.102f);
-        [UxmlAttribute] public Color BorderColor { get; set; } = new Color(0.149f, 0.176f, 0.212f);
-        [UxmlAttribute] public Color LineColor { get; set; } = new Color(1f, 1f, 1f, 0.035f);
+        [UxmlAttribute] public Color FillColor { get; set; } = new Color(0.059f, 0.059f, 0.051f);
+        [UxmlAttribute] public Color BorderColor { get; set; } = new Color(0.208f, 0.204f, 0.184f);
+        [UxmlAttribute] public Color LineColor { get; set; } = new Color(1f, 1f, 0.9f, 0.05f);
 
         public GridBackground()
         {

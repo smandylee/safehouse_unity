@@ -99,6 +99,7 @@ namespace Safehouse.UI
             }
 
             _root = GetComponent<UIDocument>().rootVisualElement;
+            Chrome.Backdrop.Apply(_root);
             _root.style.alignItems = Align.Center;
             _root.style.justifyContent = Justify.Center;
 
@@ -157,6 +158,7 @@ namespace Safehouse.UI
             _root.Q<Button>("navtab-settings").clicked += () => ScreenNavigator.Go("settings");
             _root.Q<Button>("navtab-scavenge").clicked += () => ScreenNavigator.Go("scavenge");
             _root.Q<Button>("navtab-quests").clicked += () => ScreenNavigator.Go("quests");
+            _root.Q<Button>("navtab-session").clicked += () => ScreenNavigator.Go("session");
 
             BuildTraderButtons();
             ScreenNavigator.Register("traders", Show, Hide);
@@ -358,7 +360,7 @@ namespace Safehouse.UI
             card.EnableInClassList("offer-card-selected", _selectedOffer != null && _selectedOffer.OfferId == offer.OfferId);
 
             var value = GundogAcquisition.Value(offer);
-            var ll = new Label("LL" + offer.LoyaltyLevel + (value > GundogAcquisition.FreeLimit ? " · 입" + value : ""))
+            var ll = new Label("LL" + offer.LoyaltyLevel + (value > GundogAcquisition.FreeLimit ? " · AV" + value : ""))
                 { pickingMode = PickingMode.Ignore };
             ll.AddToClassList("offer-card-ll");
             card.Add(ll);
@@ -445,10 +447,11 @@ namespace Safehouse.UI
                     >= _selectedOffer.LoyaltyLevel;
                 var sheet = Profile.Gundog;
                 _labelOfferProblem.text = loyal
-                    ? $"입수치 {GundogAcquisition.Value(_selectedOffer)}: 〈조달〉 {GundogAcquisition.Rate(sheet)}% " +
-                      $"(LV {sheet.SkillLevels[GundogAcquisition.Skill]}), 달성치가 입수치 이상이면 이 상품을 계속 살 수 있습니다."
+                    ? $"Availability {GundogAcquisition.Value(_selectedOffer)}. Procurement {GundogAcquisition.Rate(sheet)}% " +
+                      $"(LV {sheet.SkillLevels[GundogAcquisition.Skill]}): reach {GundogAcquisition.Value(_selectedOffer)} " +
+                      "achievement to open this offer for good."
                     : $"{_trader.Name} sells this from loyalty level {_selectedOffer.LoyaltyLevel}.";
-                _buyButton.text = "〈조달〉 CHECK";
+                _buyButton.text = "PROCURE";
                 _buyButton.SetEnabled(loyal);
                 return;
             }
@@ -458,7 +461,7 @@ namespace Safehouse.UI
                 ? "Open a character on the GEAR screen first."
                 : TradingRules.BuyError(Profile, _trader, _selectedOffer.OfferId, Clock(), _catalog);
             _labelOfferProblem.text = (problem ?? "") + (acquisition == AcquisitionStatus.Secured
-                ? (problem == null ? "" : "\n") + $"입수치 {GundogAcquisition.Value(_selectedOffer)}: 〈조달〉로 확보한 거래선."
+                ? (problem == null ? "" : "\n") + $"Availability {GundogAcquisition.Value(_selectedOffer)}: supply line secured."
                 : "");
             _buyButton.SetEnabled(problem == null);
         }
@@ -504,8 +507,8 @@ namespace Safehouse.UI
             var name = _catalog[_trader.GetOffer(offerId).ItemId].Name;
             Refresh();
             SelectOffer(offerId);
-            SetStatus($"〈조달〉 {roll.Percent:00} → " + (roll.Fumble ? "펌블" : roll.Success ? $"달성치 {roll.Achievement}" : "실패")
-                + (result.Secured ? $": {name} 거래선 확보" : $": {name} 확보 실패 (재입고 후 재시도)"));
+            SetStatus($"Procurement {roll.Percent:00}: " + (roll.Fumble ? "fumble" : roll.Success ? $"achievement {roll.Achievement}" : "failed")
+                + (result.Secured ? $". {name} secured." : $". No deal on {name} until the restock."));
             return null;
         }
 

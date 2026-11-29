@@ -25,6 +25,7 @@
             <ui:Button text="TRADERS" name="navtab-traders" class="navtab" />
             <ui:Button text="SCAVENGE" name="navtab-scavenge" class="navtab" />
             <ui:Button text="QUESTS" name="navtab-quests" class="navtab" />
+            <ui:Button text="SESSION" name="navtab-session" class="navtab" />
             <ui:VisualElement style="flex-grow: 1;" />
             <ui:Button text="SETTINGS" name="navtab-settings" class="navtab" />
             <ui:VisualElement style="flex-direction: row; align-items: flex-end; margin-right: 18px;">
@@ -60,7 +61,7 @@
                                 <ui:Label name="slot-helmet-stat" text="" class="text-mono text-muted" style="font-size: 10px;" />
                             </ui:VisualElement>
                             <ui:Label name="slot-helmet-icon" text="" style="align-self: center; font-size: 14px; -unity-font-style: bold;" />
-                            <ui:Label name="slot-helmet-name" text="Empty" style="font-size: 10px; color: rgb(154, 165, 177); white-space: normal;" />
+                            <ui:Label name="slot-helmet-name" text="Empty" style="font-size: 10px; color: rgb(150, 146, 130); white-space: normal;" />
                         </ui:VisualElement>
                         <ui:VisualElement name="slot-armor" class="card slot-card" style="height: 108px; padding: 7px; margin-bottom: 10px; justify-content: space-between;">
                             <ui:VisualElement style="flex-direction: row; justify-content: space-between;">
@@ -68,7 +69,7 @@
                                 <ui:Label name="slot-armor-stat" text="" class="text-mono text-muted" style="font-size: 10px;" />
                             </ui:VisualElement>
                             <ui:Label name="slot-armor-icon" text="" style="align-self: center; font-size: 14px; -unity-font-style: bold;" />
-                            <ui:Label name="slot-armor-name" text="Empty" style="font-size: 10px; color: rgb(154, 165, 177); white-space: normal;" />
+                            <ui:Label name="slot-armor-name" text="Empty" style="font-size: 10px; color: rgb(150, 146, 130); white-space: normal;" />
                         </ui:VisualElement>
                         <ui:VisualElement name="slot-rig" class="card slot-card" style="height: 108px; padding: 7px; justify-content: space-between;">
                             <ui:VisualElement style="flex-direction: row; justify-content: space-between;">
@@ -76,7 +77,7 @@
                                 <ui:Label name="slot-rig-stat" text="" class="text-mono text-muted" style="font-size: 10px;" />
                             </ui:VisualElement>
                             <ui:Label name="slot-rig-icon" text="" style="align-self: center; font-size: 14px; -unity-font-style: bold;" />
-                            <ui:Label name="slot-rig-name" text="Empty" style="font-size: 10px; color: rgb(154, 165, 177); white-space: normal;" />
+                            <ui:Label name="slot-rig-name" text="Empty" style="font-size: 10px; color: rgb(150, 146, 130); white-space: normal;" />
                         </ui:VisualElement>
                     </ui:VisualElement>
 
@@ -110,7 +111,7 @@
                             <ui:Label text="R. LEG" class="text-label" style="font-size: 8px;" />
                             <ui:Label text="65 / 65" class="text-mono text-good" style="font-size: 8px;" />
                         </ui:VisualElement>
-                        <ui:VisualElement style="flex-direction: row; justify-content: space-between; border-top-width: 1px; border-top-color: rgb(36, 43, 51); padding-top: 7px;">
+                        <ui:VisualElement style="flex-direction: row; justify-content: space-between; border-top-width: 1px; border-top-color: rgb(44, 44, 39); padding-top: 7px;">
                             <ui:Label text="TOTAL" class="text-label" />
                             <ui:Label text="403" class="text-mono" />
                         </ui:VisualElement>
@@ -124,7 +125,7 @@
                                 <ui:Label name="slot-backpack-stat" text="" class="text-mono text-muted" style="font-size: 10px;" />
                             </ui:VisualElement>
                             <ui:Label name="slot-backpack-icon" text="" style="align-self: center; font-size: 14px; -unity-font-style: bold;" />
-                            <ui:Label name="slot-backpack-name" text="Empty" style="font-size: 10px; color: rgb(154, 165, 177); white-space: normal;" />
+                            <ui:Label name="slot-backpack-name" text="Empty" style="font-size: 10px; color: rgb(150, 146, 130); white-space: normal;" />
                         </ui:VisualElement>
                         <ui:VisualElement name="slot-meds" class="card slot-card" style="height: 108px; padding: 7px; margin-bottom: 10px; justify-content: space-between;">
                             <ui:VisualElement style="flex-direction: row; justify-content: space-between;">
@@ -132,7 +133,7 @@
                                 <ui:Label name="slot-meds-stat" text="" class="text-mono text-muted" style="font-size: 10px;" />
                             </ui:VisualElement>
                             <ui:Label name="slot-meds-icon" text="" style="align-self: center; font-size: 14px; -unity-font-style: bold;" />
-                            <ui:Label name="slot-meds-name" text="Empty" style="font-size: 10px; color: rgb(154, 165, 177); white-space: normal;" />
+                            <ui:Label name="slot-meds-name" text="Empty" style="font-size: 10px; color: rgb(150, 146, 130); white-space: normal;" />
                         </ui:VisualElement>
                         <ui:VisualElement name="slot-ammo" class="card slot-card" style="height: 108px; padding: 7px; justify-content: space-between;">
                             <ui:VisualElement style="flex-direction: row; justify-content: space-between;">
@@ -140,7 +141,7 @@
                                 <ui:Label name="slot-ammo-stat" text="" class="text-mono text-muted" style="font-size: 10px;" />
                             </ui:VisualElement>
                             <ui:Label name="slot-ammo-icon" text="" style="align-self: center; font-size: 14px; -unity-font-style: bold;" />
-                            <ui:Label name="slot-ammo-name" text="Empty" style="font-size: 10px; color: rgb(154, 165, 177); white-space: normal;" />
+                            <ui:Label name="slot-ammo-name" text="Empty" style="font-size: 10px; color: rgb(150, 146, 130); white-space: normal;" />
                         </ui:VisualElement>
                     </ui:VisualElement>
                 </ui:VisualElement>
@@ -172,27 +173,27 @@
                     <ui:VisualElement style="flex-direction: row; flex-wrap: wrap;">
                         <ui:VisualElement style="width: 33%; align-items: center; margin-bottom: 8px;">
                             <ui:Label text="7" class="text-mono text-good" style="font-size: 19px;" />
-                            <ui:Label text="STRENGTH" style="font-size: 9px; letter-spacing: 1px; color: rgb(120, 132, 143);" />
+                            <ui:Label text="STRENGTH" style="font-size: 9px; letter-spacing: 1px; color: rgb(110, 108, 97);" />
                         </ui:VisualElement>
                         <ui:VisualElement style="width: 33%; align-items: center; margin-bottom: 8px;">
                             <ui:Label text="5" class="text-mono" style="font-size: 19px;" />
-                            <ui:Label text="ENDURANCE" style="font-size: 9px; letter-spacing: 1px; color: rgb(120, 132, 143);" />
+                            <ui:Label text="ENDURANCE" style="font-size: 9px; letter-spacing: 1px; color: rgb(110, 108, 97);" />
                         </ui:VisualElement>
                         <ui:VisualElement style="width: 33%; align-items: center; margin-bottom: 8px;">
                             <ui:Label text="3" class="text-mono text-danger" style="font-size: 19px;" />
-                            <ui:Label text="HEALTH" style="font-size: 9px; letter-spacing: 1px; color: rgb(120, 132, 143);" />
+                            <ui:Label text="HEALTH" style="font-size: 9px; letter-spacing: 1px; color: rgb(110, 108, 97);" />
                         </ui:VisualElement>
                         <ui:VisualElement style="width: 33%; align-items: center;">
                             <ui:Label text="10" class="text-mono text-accent" style="font-size: 19px;" />
-                            <ui:Label text="PERCEPTION" style="font-size: 9px; letter-spacing: 1px; color: rgb(120, 132, 143);" />
+                            <ui:Label text="PERCEPTION" style="font-size: 9px; letter-spacing: 1px; color: rgb(110, 108, 97);" />
                         </ui:VisualElement>
                         <ui:VisualElement style="width: 33%; align-items: center;">
                             <ui:Label text="5" class="text-mono" style="font-size: 19px;" />
-                            <ui:Label text="CHARISMA" style="font-size: 9px; letter-spacing: 1px; color: rgb(120, 132, 143);" />
+                            <ui:Label text="CHARISMA" style="font-size: 9px; letter-spacing: 1px; color: rgb(110, 108, 97);" />
                         </ui:VisualElement>
                         <ui:VisualElement style="width: 33%; align-items: center;">
                             <ui:Label text="5" class="text-mono" style="font-size: 19px;" />
-                            <ui:Label text="INTELLECT" style="font-size: 9px; letter-spacing: 1px; color: rgb(120, 132, 143);" />
+                            <ui:Label text="INTELLECT" style="font-size: 9px; letter-spacing: 1px; color: rgb(110, 108, 97);" />
                         </ui:VisualElement>
                     </ui:VisualElement>
                 </ui:VisualElement>
@@ -237,10 +238,10 @@
                     <ui:VisualElement class="card" style="flex-grow: 1; height: 32px; flex-direction: row; align-items: center; padding: 0 10px; margin-right: 8px;">
                         <ui:TextField name="field-search" placeholder-text="Search" style="flex-grow: 1; background-color: rgba(0,0,0,0); border-width: 0; font-size: 12px;" />
                     </ui:VisualElement>
-                    <ui:Button text="SORT" class="card btn" style="border-width: 0; color: rgb(154, 165, 177); font-size: 11px; margin-right: 8px;" />
-                    <ui:Button text="ALL" class="btn" style="background-color: rgb(30, 34, 40); border-width: 1px; border-color: rgb(217, 164, 65); color: rgb(217, 164, 65); font-size: 11px; margin-right: 8px;" />
-                    <ui:Button text="MEDS" class="card btn" style="border-width: 0; color: rgb(154, 165, 177); font-size: 11px; margin-right: 8px;" />
-                    <ui:Button text="BARTER" class="card btn" style="border-width: 0; color: rgb(154, 165, 177); font-size: 11px;" />
+                    <ui:Button text="SORT" class="card btn" style="border-width: 0; color: rgb(150, 146, 130); font-size: 11px; margin-right: 8px;" />
+                    <ui:Button text="ALL" class="btn" style="background-color: rgb(30, 34, 40); border-width: 1px; border-color: rgb(192, 178, 132); color: rgb(192, 178, 132); font-size: 11px; margin-right: 8px;" />
+                    <ui:Button text="MEDS" class="card btn" style="border-width: 0; color: rgb(150, 146, 130); font-size: 11px; margin-right: 8px;" />
+                    <ui:Button text="BARTER" class="card btn" style="border-width: 0; color: rgb(150, 146, 130); font-size: 11px;" />
                 </ui:VisualElement>
 
                 <!-- The stash is 10 wide by default and 20 tall (more once the hideout is upgraded), far more than
@@ -251,7 +252,7 @@
 
                 <!-- selected item detail -->
                 <ui:VisualElement class="card" style="flex-grow: 1; padding: 12px; flex-direction: row;">
-                    <ui:VisualElement name="swatch-selected" style="width: 68px; height: 68px; background-color: rgb(38, 43, 52); border-width: 1px; align-items: center; justify-content: center; margin-right: 14px;">
+                    <ui:VisualElement name="swatch-selected" style="width: 68px; height: 68px; background-color: rgb(31, 31, 28); border-width: 1px; align-items: center; justify-content: center; margin-right: 14px;">
                         <ui:Label name="label-selected-icon" text="?" style="font-size: 20px; -unity-font-style: bold;" />
                     </ui:VisualElement>
                     <ui:VisualElement style="flex-grow: 1;">

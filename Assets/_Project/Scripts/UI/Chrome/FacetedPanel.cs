@@ -13,14 +13,21 @@ namespace Safehouse.UI.Chrome
     [UxmlElement]
     public partial class FacetedPanel : VisualElement
     {
-        [UxmlAttribute] public float CutSize { get; set; } = 14f;
+        // Tarkov-style window by default: square corners, a lighter title strip, no corner brackets. The cut
+        // corners and brackets of the first artboard are still available through these attributes.
+        [UxmlAttribute] public float CutSize { get; set; } = 0f;
         [UxmlAttribute] public float BracketSize { get; set; } = 18f;
-        [UxmlAttribute] public Color FillColor { get; set; } = new Color(0.094f, 0.106f, 0.125f);
-        [UxmlAttribute] public Color BorderColor { get; set; } = new Color(0.149f, 0.176f, 0.212f);
-        [UxmlAttribute] public Color TopHighlight { get; set; } = new Color(1f, 1f, 1f, 0.05f);
+        [UxmlAttribute] public Color FillColor { get; set; } = new Color(0.078f, 0.078f, 0.071f, 0.94f);
+        [UxmlAttribute] public Color BorderColor { get; set; } = new Color(0.208f, 0.204f, 0.184f);
+        [UxmlAttribute] public Color TopHighlight { get; set; } = new Color(1f, 1f, 1f, 0.06f);
         [UxmlAttribute] public Color BottomShadow { get; set; } = new Color(0f, 0f, 0f, 0.5f);
-        [UxmlAttribute] public Color AccentColor { get; set; } = new Color(0.851f, 0.643f, 0.255f);
-        [UxmlAttribute] public bool ShowBrackets { get; set; } = true;
+        [UxmlAttribute] public Color AccentColor { get; set; } = new Color(0.753f, 0.698f, 0.518f);
+        [UxmlAttribute] public bool ShowBrackets { get; set; } = false;
+
+        /// <summary>Height of the title strip across the top (the panel's header row sits in it); 0 for none.</summary>
+        [UxmlAttribute] public float HeaderHeight { get; set; } = 44f;
+
+        [UxmlAttribute] public Color HeaderColor { get; set; } = new Color(0.125f, 0.122f, 0.110f, 0.96f);
 
         public FacetedPanel()
         {
@@ -63,6 +70,37 @@ namespace Safehouse.UI.Chrome
             painter.ClosePath();
             painter.fillColor = FillColor;
             painter.Fill();
+
+            // The title strip: a lighter band across the top with a hairline under it, like a Tarkov window header.
+            var header = Mathf.Min(HeaderHeight, h);
+            if (header > 0f)
+            {
+                painter.BeginPath();
+                painter.MoveTo(new Vector2(cut, 0));
+                painter.LineTo(new Vector2(w, 0));
+                painter.LineTo(new Vector2(w, header));
+                painter.LineTo(new Vector2(0, header));
+                painter.LineTo(new Vector2(0, Mathf.Min(cut, header)));
+                painter.ClosePath();
+                painter.fillColor = HeaderColor;
+                painter.Fill();
+
+                painter.BeginPath();
+                painter.MoveTo(new Vector2(0, header - 0.5f));
+                painter.LineTo(new Vector2(w, header - 0.5f));
+                painter.strokeColor = new Color(0f, 0f, 0f, 0.55f);
+                painter.lineWidth = 1f;
+                painter.Stroke();
+            }
+
+            painter.BeginPath();
+            painter.MoveTo(new Vector2(cut, 0));
+            painter.LineTo(new Vector2(w, 0));
+            painter.LineTo(new Vector2(w, h - cut));
+            painter.LineTo(new Vector2(w - cut, h));
+            painter.LineTo(new Vector2(0, h));
+            painter.LineTo(new Vector2(0, cut));
+            painter.ClosePath();
             painter.strokeColor = BorderColor;
             painter.lineWidth = 1f;
             painter.Stroke();

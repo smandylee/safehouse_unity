@@ -96,6 +96,7 @@ namespace Safehouse.UI
             _icons = new IconLibrary();
 
             _root = GetComponent<UIDocument>().rootVisualElement;
+            Chrome.Backdrop.Apply(_root);
 
             // The panel scales the 1440x900 design to fit the window but keeps its proportions, so
             // a window of a different aspect ratio leaves a strip of empty space on one axis.
@@ -159,6 +160,7 @@ namespace Safehouse.UI
             _root.Q<Button>("navtab-settings").clicked += () => ScreenNavigator.Go("settings");
             _root.Q<Button>("navtab-scavenge").clicked += () => ScreenNavigator.Go("scavenge");
             _root.Q<Button>("navtab-quests").clicked += () => ScreenNavigator.Go("quests");
+            _root.Q<Button>("navtab-session").clicked += () => ScreenNavigator.Go("session");
         }
 
         private void OnDisable()

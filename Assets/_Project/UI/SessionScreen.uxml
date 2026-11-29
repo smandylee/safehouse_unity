@@ -1,0 +1,49 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:sh="Safehouse.UI.Chrome">
+    <ui:Style src="Theme.uss" />
+
+    <!--
+      The SESSION screen: a GM-run Gundog table on one screen. Left: the session and its tokens. Centre: the point
+      map (2 m squares, walls and cover) and the table log. Right: the selected token - its rolls, an attack on the
+      target, and the GM's tools. Everything inside is built by SessionScreenController.
+    -->
+    <ui:VisualElement name="session-root" class="gear-root" style="flex-direction: column;">
+        <ui:VisualElement class="bar bar-top">
+            <ui:VisualElement style="flex-direction: row; align-items: center; margin-right: 22px;">
+                <ui:Label text="SAFEHOUSE" class="text-heading" />
+            </ui:VisualElement>
+            <ui:Button text="CHARACTER" name="navtab-character" class="navtab" />
+            <ui:Button text="GEAR" name="navtab-gear" class="navtab" />
+            <ui:Button text="HIDEOUT" name="navtab-hideout" class="navtab" />
+            <ui:Button text="TRADERS" name="navtab-traders" class="navtab" />
+            <ui:Button text="SCAVENGE" name="navtab-scavenge" class="navtab" />
+            <ui:Button text="QUESTS" name="navtab-quests" class="navtab" />
+            <ui:Button text="SESSION" name="navtab-session" class="navtab navtab-active" />
+            <ui:VisualElement style="flex-grow: 1;" />
+            <ui:Button text="SETTINGS" name="navtab-settings" class="navtab" />
+        </ui:VisualElement>
+
+        <ui:VisualElement style="flex-grow: 1; flex-direction: row; padding: 16px 24px; min-height: 0;">
+            <sh:FacetedPanel style="width: 290px; flex-shrink: 0; flex-direction: column; padding: 14px; margin-right: 14px;">
+                <ui:VisualElement style="flex-direction: row; align-items: center; height: 30px; margin-bottom: 14px;">
+                    <ui:Label text="TABLE" class="text-section" style="flex-grow: 1;" />
+                    <ui:Label name="session-round" text="" class="text-label" />
+                </ui:VisualElement>
+                <ui:ScrollView name="session-left" style="flex-grow: 1;" />
+            </sh:FacetedPanel>
+
+            <sh:FacetedPanel style="flex-grow: 1; flex-direction: column; padding: 14px; margin-right: 14px;">
+                <ui:VisualElement name="session-tools" style="flex-direction: row; align-items: center; height: 30px; margin-bottom: 14px;" />
+                <ui:VisualElement name="session-board" class="session-board" />
+                <ui:ScrollView name="session-log" class="session-log" />
+            </sh:FacetedPanel>
+
+            <sh:FacetedPanel style="width: 360px; flex-shrink: 0; flex-direction: column; padding: 14px;">
+                <ui:VisualElement style="flex-direction: row; align-items: center; height: 30px; margin-bottom: 14px;">
+                    <ui:Label name="session-right-title" text="TOKEN" class="text-section" style="flex-grow: 1;" />
+                </ui:VisualElement>
+                <ui:ScrollView name="session-right" style="flex-grow: 1;" />
+                <ui:Label name="session-message" text="" class="sheet-message" />
+            </sh:FacetedPanel>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

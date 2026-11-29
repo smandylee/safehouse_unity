@@ -20,6 +20,7 @@ namespace Safehouse.UI
         private void OnEnable()
         {
             _root = GetComponent<UIDocument>().rootVisualElement;
+            Chrome.Backdrop.Apply(_root);
             _root.style.alignItems = Align.Center;
             _root.style.justifyContent = Justify.Center;
 
@@ -33,6 +34,7 @@ namespace Safehouse.UI
             _root.Q<Button>("navtab-hideout").clicked += () => ScreenNavigator.Go("hideout");
             _root.Q<Button>("navtab-scavenge").clicked += () => ScreenNavigator.Go("scavenge");
             _root.Q<Button>("navtab-quests").clicked += () => ScreenNavigator.Go("quests");
+            _root.Q<Button>("navtab-session").clicked += () => ScreenNavigator.Go("session");
             _buttonOpenFolder.clicked += OpenDataFolder;
 
             ScreenNavigator.Register("settings", Show, Hide);

@@ -23,6 +23,7 @@ namespace Safehouse.Editor
         private const string ScavengeUxmlPath = UiFolder + "/ScavengeScreen.uxml";
         private const string CharacterUxmlPath = UiFolder + "/CharacterScreen.uxml";
         private const string QuestsUxmlPath = UiFolder + "/QuestsScreen.uxml";
+        private const string SessionUxmlPath = UiFolder + "/SessionScreen.uxml";
         private const string ScenePath = "Assets/_Project/Scenes/Gear.unity";
 
         [MenuItem("Safehouse/Build Gear Scene")]
@@ -106,6 +107,13 @@ namespace Safehouse.Editor
                 return;
             }
 
+            var sessionUxml = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(SessionUxmlPath);
+            if (sessionUxml == null)
+            {
+                Debug.LogError($"GearSceneBuilder: no VisualTreeAsset at {SessionUxmlPath}.");
+                return;
+            }
+
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             // UI Toolkit's Screen Space - Overlay panel (our PanelSettings mode) draws straight to
@@ -162,6 +170,12 @@ namespace Safehouse.Editor
             questsDocument.panelSettings = panelSettings;
             questsDocument.visualTreeAsset = questsUxml;
             questsHost.AddComponent<QuestsScreenController>();
+
+            var sessionHost = new GameObject("SessionScreen");
+            var sessionDocument = sessionHost.AddComponent<UIDocument>();
+            sessionDocument.panelSettings = panelSettings;
+            sessionDocument.visualTreeAsset = sessionUxml;
+            sessionHost.AddComponent<SessionScreenController>();
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             AssetDatabase.SaveAssets();

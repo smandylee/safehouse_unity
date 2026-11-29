@@ -55,8 +55,8 @@ namespace Safehouse.Core
             if (abilities[Gundog.Build] < band.Min || abilities[Gundog.Build] > band.Max)
             {
                 throw new ValidationException(statId == Gundog.Build
-                    ? $"체격 can be at most 근력 + 2 ({band.Max})."
-                    : $"근력 {abilities[Gundog.Strength]} needs 체격 {band.Min}+; raise 체격 first.");
+                    ? $"Build can be at most Strength + 2 ({band.Max})."
+                    : $"Strength {abilities[Gundog.Strength]} needs Build {band.Min}+; raise Build first.");
             }
 
             return sheet.With(abilities: abilities, experience: sheet.Experience - AbilityCost);
@@ -70,7 +70,7 @@ namespace Safehouse.Core
             var next = sheet.SkillLevels[skill.SkillId] + 1;
             if (next > sheet.SkillLevelCap(skill.SkillId))
             {
-                throw new ValidationException($"〈{skill.Name}〉 is at its cap ({sheet.SkillLevelCap(skill.SkillId)}).");
+                throw new ValidationException($"{skill.Name} is at its cap ({sheet.SkillLevelCap(skill.SkillId)}).");
             }
 
             Pay(sheet, SkillCost(next));
@@ -253,9 +253,9 @@ namespace Safehouse.Core
             switch (Status(profile, trader, offer, now))
             {
                 case AcquisitionStatus.Needed:
-                    return $"입수치 {Value(offer)}: needs a 〈조달〉 check first.";
+                    return $"Availability {Value(offer)}: needs a Procurement check first.";
                 case AcquisitionStatus.Locked:
-                    return $"The 〈조달〉 check failed. Try again in {TradingRules.FormatCountdown(TradingRules.SecondsUntilRestock(offer, now))}.";
+                    return $"The Procurement check failed. Try again in {TradingRules.FormatCountdown(TradingRules.SecondsUntilRestock(offer, now))}.";
                 default:
                     return null;
             }
@@ -274,7 +274,7 @@ namespace Safehouse.Core
             {
                 throw new ValidationException(status == AcquisitionStatus.Locked
                     ? BuyBlock(profile, trader, offer, now)
-                    : "This offer needs no 〈조달〉 check.");
+                    : "This offer needs no Procurement check.");
             }
 
             var sheet = profile.Gundog;

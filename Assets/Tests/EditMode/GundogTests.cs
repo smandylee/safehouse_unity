@@ -14,9 +14,10 @@ namespace Safehouse.Tests
         [Test]
         public void TheBookHasEightAbilitiesSevenFamiliesThirtySkillsAndSeventyFourArts()
         {
-            CollectionAssert.AreEqual(new[] { "근력", "재주", "민첩", "지력", "감각", "매력", "체격", "외견" },
-                Gundog.Abilities.Select(stat => stat.Name).ToArray());
-            CollectionAssert.AreEqual(new[] { "사격계", "격투계", "운동계", "지각계", "교섭계", "교양계", "기술계" },
+            CollectionAssert.AreEqual(new[] { "STR", "DEX", "AGI", "INT", "SEN", "CHA", "BLD", "LKS" },
+                Gundog.Abilities.Select(stat => stat.Short).ToArray());
+            CollectionAssert.AreEqual(
+                new[] { "Shooting", "Melee", "Athletics", "Perception", "Negotiation", "Education", "Technique" },
                 Gundog.Families.Select(family => family.Name).ToArray());
             Assert.AreEqual(30, Gundog.Skills.Count);
             CollectionAssert.AreEqual(new[] { 5, 4, 3, 3, 3, 6, 6 },

@@ -46,6 +46,7 @@ namespace Safehouse.UI
             _catalog = CatalogLoader.Load();
 
             _root = GetComponent<UIDocument>().rootVisualElement;
+            Chrome.Backdrop.Apply(_root);
             _root.style.alignItems = Align.Center;
             _root.style.justifyContent = Justify.Center;
 
@@ -66,6 +67,7 @@ namespace Safehouse.UI
             _root.Q<Button>("navtab-settings").clicked += () => ScreenNavigator.Go("settings");
             _root.Q<Button>("navtab-scavenge").clicked += () => ScreenNavigator.Go("scavenge");
             _root.Q<Button>("navtab-quests").clicked += () => ScreenNavigator.Go("quests");
+            _root.Q<Button>("navtab-session").clicked += () => ScreenNavigator.Go("session");
             _buttonUpgradeRoom.clicked += TryUpgradeRoom;
 
             ScreenNavigator.Register("hideout", Show, Hide);
@@ -159,8 +161,17 @@ namespace Safehouse.UI
             name.AddToClassList("facility-card-name");
             header.Add(name);
 
-            var level = new Label($"LV{currentLevel}/{definition.MaxLevel}");
+            // Level as pips (filled = built), the way a Tarkov hideout card reads at a glance.
+            var level = new VisualElement();
             level.AddToClassList("facility-card-level");
+            for (var pip = 1; pip <= definition.MaxLevel; pip++)
+            {
+                var square = new VisualElement();
+                square.AddToClassList("facility-pip");
+                square.EnableInClassList("facility-pip-on", pip <= currentLevel);
+                level.Add(square);
+            }
+
             header.Add(level);
 
             var nextLevel = currentLevel + 1;
@@ -186,13 +197,6 @@ namespace Safehouse.UI
                 var descLabel = new Label(definition.Description);
                 descLabel.AddToClassList("facility-card-desc");
                 card.Add(descLabel);
-            }
-
-            if (definition.Decorative)
-            {
-                var decorativeLabel = new Label("Decorative — does not affect character stats.");
-                decorativeLabel.AddToClassList("facility-card-decorative");
-                card.Add(decorativeLabel);
             }
 
             if (canUpgrade)
@@ -384,17 +388,25 @@ namespace Safehouse.UI
             var parts = new List<string>();
             foreach (var pair in effects)
             {
+                var name = Humanize(pair.Key);
                 if (pair.Value is List<object> list)
                 {
-                    parts.Add($"{pair.Key}: {string.Join(", ", list.OfType<string>())}");
+                    parts.Add($"{name}: {string.Join(", ", list.OfType<string>().Select(Humanize))}");
                 }
                 else
                 {
-                    parts.Add($"{pair.Key}: {pair.Value}");
+                    parts.Add($"{name} {pair.Value}");
                 }
             }
 
             return string.Join(" · ", parts);
+        }
+
+        /// <summary>"fuel_per_character" → "Fuel per character": data keys read as words, not code.</summary>
+        private static string Humanize(string key)
+        {
+            var words = (key ?? "").Replace('_', ' ').Replace('-', ' ').Trim();
+            return words.Length == 0 ? words : char.ToUpperInvariant(words[0]) + words.Substring(1);
         }
 
         private void TryUpgradeFacility(string facilityId, int toLevel)

@@ -234,8 +234,8 @@ namespace Safehouse.UI
                 var start = from + dir * 28f;
                 var end = to - dir * 36f;
                 painter.strokeColor = fromCurrent
-                    ? new Color(0.851f, 0.643f, 0.255f, 0.95f)
-                    : new Color(0.35f, 0.40f, 0.46f, 0.55f);
+                    ? new Color(0.753f, 0.698f, 0.518f, 0.95f)
+                    : new Color(0.42f, 0.41f, 0.37f, 0.55f);
                 painter.lineWidth = fromCurrent ? 2.5f : 1.5f;
                 painter.lineCap = LineCap.Round;
                 painter.BeginPath();

@@ -94,7 +94,7 @@ namespace Safehouse.Tests
         {
             var pick = new GundogArtPick("grappler-8", "assault-rifle");
             Assert.AreEqual("grappler-8:assault-rifle", pick.Key);
-            Assert.AreEqual("돌격소총", Gundog.WeaponChoiceName("assault-rifle"));
+            Assert.AreEqual("Assault rifle", Gundog.WeaponChoiceName("assault-rifle"));
             Assert.AreEqual("free text", Gundog.WeaponChoiceName("free text"), "older free-text choices still show");
         }
 

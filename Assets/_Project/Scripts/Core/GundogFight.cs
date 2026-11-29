@@ -1231,7 +1231,7 @@ namespace Safehouse.Core
                 }
 
                 body.Used.Add(pick.Key);
-                Notes.Add($"{body.Fighter.Name} 《{Gundog.FindArt(artId).Name}》");
+                Notes.Add($"{body.Fighter.Name}: {Gundog.FindArt(artId).Name}");
                 return true;
             }
 
