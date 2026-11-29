@@ -8,32 +8,45 @@ using UnityEngine.UIElements;
 namespace Safehouse.UI
 {
     /// <summary>
-    /// Creates a character and stores the Gundog Revised sheet. The numbers are not used by expeditions.
+    /// Creates a character with a Gundog Revised sheet (NEW), or edits the open character's (EDIT): abilities,
+    /// classes, skill levels and arts, with the skill values, durability and movement worked out the way the
+    /// rulebook does.
     /// </summary>
     [UnityEngine.RequireComponent(typeof(UIDocument))]
     public sealed class CharacterScreenController : UnityEngine.MonoBehaviour
     {
+        private const int BonusPoints = 10;
+        private static readonly string[] BudgetAbilities =
+            { Gundog.Strength, Gundog.Dexterity, Gundog.Agility, Gundog.Intellect, Gundog.Sense, Gundog.Charisma };
+
         private VisualElement _root;
         private ScrollView _scroll;
         private Label _error;
         private readonly Dictionary<string, int> _abilities =
             Gundog.Abilities.ToDictionary(stat => stat.StatId, stat => Gundog.AbilityDefault);
+        private readonly Dictionary<string, int> _levels = Gundog.Skills.ToDictionary(skill => skill.SkillId, skill => 0);
+        private readonly Dictionary<string, Label> _abilityLabels = new Dictionary<string, Label>();
         private readonly Dictionary<string, TextField> _identity = new Dictionary<string, TextField>();
         private readonly List<TextField> _career = new List<TextField>();
-        private readonly HashSet<string> _arts = new HashSet<string>();
+        private readonly List<GundogArtPick> _arts = new List<GundogArtPick>();
         private TextField _name;
         private string _main = "assault";
         private string _sub = "scout";
         private VisualElement _skills;
         private VisualElement _artRow;
+        private VisualElement _artChoice;
+        private VisualElement _artList;
         private VisualElement _mainRow;
         private VisualElement _subRow;
+        private Label _budget;
+        private Label _buildBand;
+        private Label _derived;
         private int _reward;
-        private int _movement = 9;
-        private int _durability = 48;
         private Label _rewardLabel;
-        private Label _movementLabel;
-        private Label _durabilityLabel;
+        private bool _editing;
+        private string _loadedName = "";
+        private readonly Dictionary<string, string> _loadedText = new Dictionary<string, string>();
+        private List<string> _loadedCareer = new List<string>();
 
         private void OnEnable()
         {
@@ -55,7 +68,85 @@ namespace Safehouse.UI
         private void Show()
         {
             _root.style.display = DisplayStyle.Flex;
+            var current = GearScreenController.Current?.Session?.Profile;
+            Switch(current != null);
+        }
+
+        /// <summary>Starts a fresh sheet (NEW) or loads the open character's (EDIT), then rebuilds the screen.</summary>
+        private void Switch(bool editing)
+        {
+            var current = GearScreenController.Current?.Session?.Profile;
+            _editing = editing && current != null;
+            if (_editing)
+            {
+                Load(current);
+            }
+            else
+            {
+                Reset();
+            }
+
             Build();
+        }
+
+        private void Reset()
+        {
+            foreach (var stat in Gundog.Abilities)
+            {
+                _abilities[stat.StatId] = Gundog.AbilityDefault;
+            }
+
+            foreach (var skill in Gundog.Skills)
+            {
+                _levels[skill.SkillId] = 0;
+            }
+
+            _arts.Clear();
+            _main = "assault";
+            _sub = "scout";
+            _reward = 0;
+            _loadedName = "";
+            _loadedText.Clear();
+            _loadedCareer = Enumerable.Repeat("", Gundog.CareerLines).ToList();
+        }
+
+        /// <summary>
+        /// Copies a character into the editor. A blank (pre-rulebook) sheet starts from the NEW defaults, so
+        /// saving it gives the character a class and moves their fights onto the rulebook.
+        /// </summary>
+        private void Load(Profile profile)
+        {
+            Reset();
+            var sheet = profile.Gundog;
+            if (sheet.HasClass)
+            {
+                foreach (var pair in sheet.Abilities)
+                {
+                    _abilities[pair.Key] = pair.Value;
+                }
+
+                foreach (var pair in sheet.SkillLevels)
+                {
+                    _levels[pair.Key] = pair.Value;
+                }
+
+                _arts.AddRange(sheet.Arts);
+                _main = sheet.MainClass;
+                _sub = sheet.SubClass;
+            }
+
+            _reward = sheet.RewardPoints;
+            _loadedName = profile.DisplayName;
+            foreach (var pair in profile.Bio)
+            {
+                _loadedText[pair.Key] = pair.Value;
+            }
+
+            _loadedText["rank"] = sheet.Rank;
+            _loadedText["language"] = sheet.Language;
+            _loadedText["occupation"] = sheet.Occupation;
+            _loadedText["era"] = sheet.Era;
+            _loadedCareer = sheet.Career.ToList();
         }
 
         private void Hide() => _root.style.display = DisplayStyle.None;
@@ -66,9 +157,12 @@ namespace Safehouse.UI
             _error.text = "";
             _identity.Clear();
             _career.Clear();
+            _abilityLabels.Clear();
             var column = new VisualElement();
+            column.Add(ModeRow());
             column.Add(Section("NAME"));
             _name = Field("NAME", wide: true);
+            _name.SetValueWithoutNotify(_loadedName);
             column.Add(_name);
 
             column.Add(Section("IDENTITY"));
@@ -89,6 +183,8 @@ namespace Safehouse.UI
             column.Add(identity);
 
             column.Add(Section("ABILITY"));
+            _budget = Muted("");
+            column.Add(_budget);
             foreach (var stat in Gundog.Abilities)
             {
                 column.Add(AbilityRow(stat));
@@ -103,41 +199,43 @@ namespace Safehouse.UI
             column.Add(_subRow);
 
             column.Add(Section("SKILL"));
-            var note = new Label("클래스 보정입니다. 원정에는 적용되지 않습니다.");
-            note.AddToClassList("text-muted");
-            note.style.marginBottom = 6;
-            column.Add(note);
-            _skills = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap } };
+            column.Add(Muted("기능치 = 클래스 수정 + 기초 수정(능력치 공식) + 레벨 × 10. ※ 전문 기능은 해당 클래스가 없으면 -50%."));
+            _skills = new VisualElement();
             column.Add(_skills);
 
             column.Add(Section("CLASS ARTS"));
-            _artRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap } };
+            _artRow = new VisualElement();
             column.Add(_artRow);
+            _artChoice = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
+            column.Add(_artChoice);
+            _artList = new VisualElement { style = { marginTop = 4 } };
+            column.Add(_artList);
 
             column.Add(Section("CAREER"));
             for (var index = 0; index < Gundog.CareerLines; index++)
             {
                 var line = Field("경력 " + (index + 1), wide: true);
+                line.SetValueWithoutNotify(index < _loadedCareer.Count ? _loadedCareer[index] : "");
                 _career.Add(line);
                 column.Add(line);
             }
 
             column.Add(Section("SHEET"));
+            _derived = new Label();
+            _derived.AddToClassList("text-accent");
+            _derived.style.marginBottom = 6;
+            column.Add(_derived);
             _rewardLabel = new Label();
-            _movementLabel = new Label();
-            _durabilityLabel = new Label();
             column.Add(Stepper("리워드", () => _reward, value => _reward = value, 0, Gundog.MaxReward, _rewardLabel));
-            column.Add(Stepper("이동력", () => _movement, value => _movement = value, 0, Gundog.MaxMovement, _movementLabel));
-            column.Add(Stepper("내구력", () => _durability, value => _durability = value, 0, Gundog.MaxDurability, _durabilityLabel));
 
-            var create = new Button(Create) { text = "CREATE" };
+            var create = new Button(_editing ? (Action)Save : Create) { text = _editing ? "SAVE" : "CREATE" };
             create.AddToClassList("btn");
             create.AddToClassList("btn-primary");
             create.style.marginTop = 12;
             create.style.width = 160;
             column.Add(create);
             _scroll.Add(column);
-            RefreshClasses();
+            RefreshAll();
         }
 
         private void Create()
@@ -151,19 +249,7 @@ namespace Safehouse.UI
 
             try
             {
-                var bio = CharacterSheet.BioFields.ToDictionary(field => field, field => "");
-                foreach (var pair in _identity)
-                {
-                    if (bio.ContainsKey(pair.Key))
-                    {
-                        bio[pair.Key] = pair.Value.value.Trim();
-                    }
-                }
-
-                var sheet = new GundogSheet(_abilities, _main, _sub, _arts.OrderBy(id => id, StringComparer.Ordinal),
-                    _career.Select(field => field.value.Trim()).ToList(), _reward, _movement, _durability,
-                    Text("rank"), Text("language"), Text("occupation"), Text("era"));
-                session.CreateCharacter(_name.value, bio, sheet);
+                session.CreateCharacter(_name.value, Bio(), Sheet(_arts));
                 _error.text = "";
                 ScreenNavigator.Go("gear");
             }
@@ -173,105 +259,266 @@ namespace Safehouse.UI
             }
         }
 
-        private string Text(string key) => _identity.ContainsKey(key) ? _identity[key].value.Trim() : "";
-
-        /// <summary>The class skill numbers, then what this sheet does to an expedition fight.</summary>
-        private void RefreshSkills()
+        /// <summary>Writes the edited sheet onto the open character; stash, money and health stay as they are.</summary>
+        private void Save()
         {
-            _skills.Clear();
-            var sheet = new GundogSheet(_abilities, _main, _sub, null,
-                Enumerable.Repeat("", Gundog.CareerLines).ToList(), 0, 0, 0, "", "", "", "");
-            var modifiers = sheet.SkillModifiers();
-            foreach (var skill in Gundog.Skills)
+            var session = GearScreenController.Current?.Session;
+            if (session == null)
             {
-                var label = new Label(skill.Name + "  " + modifiers[skill.StatId]);
-                label.style.marginRight = 14;
-                label.AddToClassList("text-accent");
-                _skills.Add(label);
+                _error.text = "Open a save folder on the GEAR screen first.";
+                return;
             }
 
-            var tuning = CombatTuning();
-            if (tuning == null)
+            try
+            {
+                session.EditCharacter(_name.value, Bio(), Sheet(_arts));
+                Load(session.Profile);
+                Build();
+                _error.text = session.Saves ? "저장했습니다." : "적용했습니다 (저장 폴더가 없어 게임을 닫으면 사라집니다).";
+            }
+            catch (Exception error)
+            {
+                _error.text = error.Message;
+            }
+        }
+
+        private Dictionary<string, string> Bio()
+        {
+            var bio = CharacterSheet.BioFields.ToDictionary(field => field, field => "");
+            foreach (var pair in _identity)
+            {
+                if (bio.ContainsKey(pair.Key))
+                {
+                    bio[pair.Key] = pair.Value.value.Trim();
+                }
+            }
+
+            return bio;
+        }
+
+        /// <summary>NEW / EDIT buttons, plus what editing will do to this character.</summary>
+        private VisualElement ModeRow()
+        {
+            var box = new VisualElement();
+            var row = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap } };
+            var current = GearScreenController.Current?.Session?.Profile;
+            row.Add(ModeButton("NEW CHARACTER", !_editing, () => Switch(false)));
+            if (current != null)
+            {
+                row.Add(ModeButton("EDIT · " + current.DisplayName, _editing, () => Switch(true)));
+            }
+
+            box.Add(row);
+            if (_editing && current != null)
+            {
+                if (current.Status == CharacterSheet.OnExpedition)
+                {
+                    box.Add(Muted("원정 중인 캐릭터는 시트를 고칠 수 없습니다. 돌아온 뒤에 저장하세요."));
+                }
+                else if (!current.Gundog.HasClass)
+                {
+                    box.Add(Muted("이 캐릭터는 아직 클래스가 없어 Python 규칙으로 싸웁니다. 클래스를 정해 저장하면 룰북 전투로 바뀝니다."));
+                }
+                else
+                {
+                    box.Add(Muted("이름·신상·능력치·기능·아츠를 고쳐 SAVE 하면 바로 저장됩니다. 창고·소지금·체력은 그대로입니다."));
+                }
+            }
+
+            return box;
+        }
+
+        private static Button ModeButton(string text, bool on, Action action)
+        {
+            var button = new Button(action) { text = text };
+            button.AddToClassList("btn");
+            button.AddToClassList(on ? "btn-primary" : "btn-outline");
+            button.AddToClassList("sheet-class");
+            return button;
+        }
+
+        private GundogSheet Sheet(IEnumerable<GundogArtPick> arts) =>
+            new GundogSheet(_abilities, _main, _sub, arts, _levels,
+                _career.Count == Gundog.CareerLines
+                    ? _career.Select(field => field.value.Trim()).ToList()
+                    : Enumerable.Repeat("", Gundog.CareerLines).ToList(),
+                _reward, Text("rank"), Text("language"), Text("occupation"), Text("era"));
+
+        private string Text(string key) => _identity.ContainsKey(key) ? _identity[key].value.Trim() : "";
+
+        private void RefreshAll()
+        {
+            FillClassRow(_mainRow, true);
+            FillClassRow(_subRow, false);
+            RefreshAbilities();
+            RefreshSkills();
+            RefreshArts();
+        }
+
+        // ---- abilities ----
+
+        private VisualElement AbilityRow(GundogStat stat)
+        {
+            var row = new VisualElement();
+            row.AddToClassList("sheet-row");
+            var name = new Label(stat.Name);
+            name.AddToClassList("sheet-stat");
+            var value = new Label();
+            value.AddToClassList("sheet-value");
+            value.AddToClassList("text-mono");
+            _abilityLabels[stat.StatId] = value;
+            row.Add(name);
+            row.Add(Step("-", () => ChangeAbility(stat.StatId, -1)));
+            row.Add(value);
+            row.Add(Step("+", () => ChangeAbility(stat.StatId, 1)));
+            if (stat.StatId == Gundog.Build)
+            {
+                _buildBand = Muted("");
+                _buildBand.style.marginBottom = 0;
+                row.Add(_buildBand);
+            }
+
+            return row;
+        }
+
+        private void ChangeAbility(string statId, int delta)
+        {
+            var next = _abilities[statId] + delta;
+            var (low, high) = statId == Gundog.Build
+                ? Gundog.BuildRange(_abilities[Gundog.Strength])
+                : (Gundog.AbilityMin, Gundog.AbilityMax);
+            if (next < low || next > high)
             {
                 return;
             }
 
-            var effects = GundogCombatRules.Describe(sheet, tuning);
-            var line = new Label("In a fight: " + (effects.Count == 0 ? "no change" : string.Join(" · ", effects)));
-            line.style.width = Length.Percent(100);
-            line.style.marginTop = 6;
-            line.AddToClassList("text-muted");
-            _skills.Add(line);
-        }
-
-        private GundogCombatNumbers _tuning;
-
-        /// <summary>gundog_combat.json, or null (no effects line) if it cannot be read.</summary>
-        private GundogCombatNumbers CombatTuning()
-        {
-            if (_tuning == null)
+            _abilities[statId] = next;
+            if (statId == Gundog.Strength)
             {
-                try
-                {
-                    _tuning = CombatLoader.ParseGundog(GameDataLoader.Load(GameDataFile.GundogCombat));
-                }
-                catch (GameDataException)
-                {
-                    return null;
-                }
+                var band = Gundog.BuildRange(next);
+                _abilities[Gundog.Build] = Math.Max(band.Min, Math.Min(band.Max, _abilities[Gundog.Build]));
             }
 
-            return _tuning;
-        }
+            foreach (var skill in Gundog.Skills)
+            {
+                _levels[skill.SkillId] = Math.Min(_levels[skill.SkillId], Cap(skill));
+            }
 
-        private void RefreshClasses()
-        {
-            FillClassRow(_mainRow, true);
-            FillClassRow(_subRow, false);
+            RefreshAbilities();
             RefreshSkills();
+        }
 
-            var chosenClasses = new[] { Gundog.FindClass(_main), Gundog.FindClass(_sub) }
-                .GroupBy(entry => entry.ClassId)
-                .Select(group => group.First())
-                .ToList();
-            var allowed = new HashSet<string>();
-            foreach (var entry in chosenClasses)
+        /// <summary>5, or the lowest ability in the skill's family formula when that is below 5.</summary>
+        private int Cap(GundogSkill skill) =>
+            Math.Min(Gundog.SkillLevelMax, Gundog.FindFamily(skill.FamilyId).Formula.Min(term => _abilities[term.Ability]));
+
+        private void RefreshAbilities()
+        {
+            foreach (var pair in _abilityLabels)
             {
-                foreach (var art in entry.Arts)
-                {
-                    allowed.Add(art.ArtId);
-                }
+                pair.Value.text = _abilities[pair.Key].ToString();
             }
 
-            _arts.RemoveWhere(id => !allowed.Contains(id));
-            _artRow.Clear();
-            foreach (var entry in chosenClasses)
+            var band = Gundog.BuildRange(_abilities[Gundog.Strength]);
+            if (_buildBand != null)
             {
-                foreach (var art in entry.Arts)
+                _buildBand.text = $"  근력 {_abilities[Gundog.Strength]} → 체격 {band.Min}-{band.Max}";
+            }
+
+            var spent = BudgetAbilities.Sum(id => _abilities[id] - Gundog.AbilityDefault);
+            _budget.text = $"근력~매력은 5에서 시작해 보너스 {BonusPoints}점을 나눕니다 (사용 {spent}/{BonusPoints}). " +
+                "체격은 근력에 따른 범위 안에서, 외견은 자유롭게 정합니다.";
+        }
+
+        // ---- skills ----
+
+        private void RefreshSkills()
+        {
+            _skills.Clear();
+            var sheet = SafeSheet();
+            if (sheet == null)
+            {
+                return;
+            }
+
+            foreach (var family in Gundog.Families)
+            {
+                var formula = string.Join(" + ", family.Formula.Select(term =>
+                    Gundog.AbilityName(term.Ability) + (term.Weight > 1 ? "×" + term.Weight : "")));
+                var header = new Label($"{family.Name}   클래스 {sheet.ClassModifiers()[family.FamilyId]} + " +
+                    $"기초 {sheet.BaseModifier(family.FamilyId)} ({formula}) = {sheet.BasePercent(family.FamilyId)}%");
+                header.AddToClassList("text-accent");
+                header.style.marginTop = 6;
+                _skills.Add(header);
+                var row = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap } };
+                foreach (var skill in Gundog.Skills.Where(entry => entry.FamilyId == family.FamilyId))
                 {
-                    var id = art.ArtId;
-                    var button = new Button(() =>
-                    {
-                        if (!_arts.Add(id))
-                        {
-                            _arts.Remove(id);
-                        }
-
-                        RefreshClasses();
-                    })
-                    { text = art.Name };
-                    button.AddToClassList("btn");
-                    button.AddToClassList("btn-outline");
-                    button.AddToClassList("sheet-art");
-                    if (_arts.Contains(id))
-                    {
-                        button.AddToClassList("sheet-art-on");
-                    }
-
-                    _artRow.Add(button);
+                    row.Add(SkillCell(sheet, skill));
                 }
+
+                _skills.Add(row);
+            }
+
+            _derived.text = $"내구력 {sheet.Durability}  ·  이동력 {sheet.Movement}  ·  기능 레벨 합계 {_levels.Values.Sum()}";
+            var fight = Muted("원정 전투: 무기 기능치로 명중(D%), 관통값 = 탄 관통력 + 기능 레벨 + 달성치 vs 장갑치, " +
+                $"행동 순서는 〈전술〉 {sheet.SkillValue("tactics")}%, 기절·몽롱함 저항은 〈강인함〉 {sheet.SkillValue("toughness")}%, " +
+                $"전투 후 치료는 〈의료〉 {sheet.SkillValue("medicine")}%.");
+            fight.style.marginTop = 6;
+            _skills.Add(fight);
+        }
+
+        private VisualElement SkillCell(GundogSheet sheet, GundogSkill skill)
+        {
+            var cell = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginRight = 14 } };
+            var name = new Label(skill.Name + (skill.IsSpecialty ? "※" : ""));
+            name.style.minWidth = 70;
+            cell.Add(name);
+            var id = skill.SkillId;
+            cell.Add(Step("-", () => ChangeLevel(id, -1)));
+            var level = new Label(sheet.SkillLevels[id].ToString());
+            level.AddToClassList("sheet-value");
+            level.AddToClassList("text-mono");
+            cell.Add(level);
+            cell.Add(Step("+", () => ChangeLevel(id, 1)));
+            var value = new Label(sheet.SkillValue(id) + "%");
+            value.AddToClassList("text-mono");
+            value.style.minWidth = 44;
+            if (sheet.SpecialtyPenalty(id) > 0)
+            {
+                value.AddToClassList("text-muted");
+            }
+
+            cell.Add(value);
+            return cell;
+        }
+
+        private void ChangeLevel(string skillId, int delta)
+        {
+            var next = _levels[skillId] + delta;
+            if (next < 0 || next > Cap(Gundog.FindSkill(skillId)))
+            {
+                return;
+            }
+
+            _levels[skillId] = next;
+            RefreshSkills();
+        }
+
+        /// <summary>The sheet as it stands, or null (with the reason shown) if it is not valid yet.</summary>
+        private GundogSheet SafeSheet()
+        {
+            try
+            {
+                return Sheet(_arts);
+            }
+            catch (ValidationException error)
+            {
+                _error.text = error.Message;
+                return null;
             }
         }
+
+        // ---- classes and arts ----
 
         private void FillClassRow(VisualElement row, bool main)
         {
@@ -290,7 +537,14 @@ namespace Safehouse.UI
                         _sub = id;
                     }
 
-                    RefreshClasses();
+                    _arts.RemoveAll(pick =>
+                    {
+                        var art = Gundog.FindArt(pick.ArtId);
+                        return !art.IsCommon && art.ClassId != _main && art.ClassId != _sub;
+                    });
+                    TrimArts();
+                    _error.text = "";
+                    RefreshAll();
                 })
                 { text = entry.Name };
                 button.AddToClassList("btn");
@@ -300,34 +554,157 @@ namespace Safehouse.UI
             }
         }
 
-        private VisualElement AbilityRow(GundogStat stat)
+        /// <summary>Drops the newest picks until the 3 + 2 split holds again (after a class change).</summary>
+        private void TrimArts()
         {
-            var row = new VisualElement();
-            row.AddToClassList("sheet-row");
-            var name = new Label(stat.Name);
-            name.AddToClassList("sheet-stat");
-            var value = new Label(_abilities[stat.StatId].ToString());
-            value.AddToClassList("sheet-value");
-            value.AddToClassList("text-mono");
-            row.Add(name);
-            row.Add(Step("-", () => ChangeAbility(stat.StatId, -1, value)));
-            row.Add(value);
-            row.Add(Step("+", () => ChangeAbility(stat.StatId, 1, value)));
-            return row;
+            while (_arts.Count > 0)
+            {
+                try
+                {
+                    Sheet(_arts);
+                    return;
+                }
+                catch (ValidationException)
+                {
+                    _arts.RemoveAt(_arts.Count - 1);
+                }
+            }
         }
 
-        private void ChangeAbility(string statId, int delta, Label value)
+        private void RefreshArts()
         {
-            var next = _abilities[statId] + delta;
-            if (next < Gundog.AbilityMin || next > Gundog.AbilityMax)
+            _artRow.Clear();
+            _artChoice.Clear();
+            var sheet = SafeSheet() ?? GundogSheet.Blank;
+            var slots = sheet.ArtSlots();
+            var counter = _main == _sub
+                ? $"습득 {_arts.Count}/{Gundog.CreationArts} (메인과 서브가 같은 클래스: 클래스 아츠 최대 {Gundog.CreationArts}개)"
+                : $"메인 {slots.Main}/{Gundog.CreationMainArts} · 서브 {slots.Sub}/{Gundog.CreationSubArts} · 공용 {slots.Common} · " +
+                  $"합계 {_arts.Count}/{Gundog.CreationArts} (공용 아츠는 어느 칸이든 대신할 수 있습니다)";
+            _artRow.Add(Muted(counter));
+
+            AddArtGroup("메인 · " + Gundog.FindClass(_main).Name, Gundog.FindClass(_main).Arts);
+            if (_sub != _main)
             {
+                AddArtGroup("서브 · " + Gundog.FindClass(_sub).Name, Gundog.FindClass(_sub).Arts);
+            }
+
+            AddArtGroup("공용", Gundog.CommonArts);
+            RefreshArtList();
+        }
+
+        private void AddArtGroup(string caption, IEnumerable<GundogArt> arts)
+        {
+            _artRow.Add(new Label(caption) { style = { marginTop = 4, marginBottom = 4 } });
+            var row = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap } };
+            foreach (var art in arts)
+            {
+                var chosen = art;
+                var button = new Button(() => ToggleArt(chosen)) { text = art.Name };
+                button.AddToClassList("btn");
+                button.AddToClassList("btn-outline");
+                button.AddToClassList("sheet-art");
+                if (_arts.Any(pick => pick.ArtId == art.ArtId))
+                {
+                    button.AddToClassList("sheet-art-on");
+                }
+
+                row.Add(button);
+            }
+
+            _artRow.Add(row);
+        }
+
+        private void ToggleArt(GundogArt art)
+        {
+            _error.text = "";
+            if (art.Choice != GundogArtChoice.None)
+            {
+                ShowChoice(art);
                 return;
             }
 
-            _abilities[statId] = next;
-            value.text = next.ToString();
+            if (_arts.RemoveAll(pick => pick.ArtId == art.ArtId) == 0)
+            {
+                TryAdd(new GundogArtPick(art.ArtId));
+            }
+
+            RefreshArts();
             RefreshSkills();
         }
+
+        /// <summary>A choice art: pick the skill or name the weapon it designates, then ADD.</summary>
+        private void ShowChoice(GundogArt art)
+        {
+            _artChoice.Clear();
+            _artChoice.Add(new Label($"《{art.Name}》 ") { style = { marginRight = 6 } });
+            Func<string> read;
+            if (art.Choice == GundogArtChoice.Weapon)
+            {
+                var weapon = Field("무기");
+                _artChoice.Add(weapon);
+                read = () => weapon.value.Trim();
+            }
+            else
+            {
+                var skills = Gundog.Skills
+                    .Where(skill => art.Choice != GundogArtChoice.SpecialtySkill || skill.IsSpecialty).ToList();
+                var dropdown = new DropdownField("기능", skills.Select(skill => skill.Name).ToList(), 0);
+                dropdown.style.minWidth = 200;
+                _artChoice.Add(dropdown);
+                read = () => skills[Math.Max(0, dropdown.index)].SkillId;
+            }
+
+            var add = new Button(() =>
+            {
+                TryAdd(new GundogArtPick(art.ArtId, read()));
+                RefreshArts();
+                RefreshSkills();
+            })
+            { text = "ADD" };
+            add.AddToClassList("btn");
+            add.AddToClassList("btn-primary");
+            add.AddToClassList("sheet-art");
+            _artChoice.Add(add);
+        }
+
+        private void TryAdd(GundogArtPick pick)
+        {
+            try
+            {
+                Sheet(_arts.Concat(new[] { pick }));
+                _arts.Add(pick);
+            }
+            catch (ValidationException error)
+            {
+                _error.text = error.Message;
+            }
+        }
+
+        private void RefreshArtList()
+        {
+            _artList.Clear();
+            foreach (var pick in _arts.ToList())
+            {
+                var art = Gundog.FindArt(pick.ArtId);
+                var row = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginBottom = 4 } };
+                var removed = pick;
+                row.Add(Step("×", () =>
+                {
+                    _arts.Remove(removed);
+                    RefreshArts();
+                    RefreshSkills();
+                }));
+                var choice = pick.Choice.Length == 0 ? "" : " (" + (Gundog.FindSkill(pick.Choice)?.Name ?? pick.Choice) + ")";
+                var text = new Label($"《{art.Name}》{choice}  [{art.Timing}]  {art.Summary}");
+                text.style.whiteSpace = WhiteSpace.Normal;
+                text.style.flexShrink = 1;
+                row.Add(text);
+                _artList.Add(row);
+            }
+        }
+
+        // ---- small widgets ----
 
         private VisualElement Stepper(string caption, Func<int> read, Action<int> write, int low, int high, Label value)
         {
@@ -368,9 +745,19 @@ namespace Safehouse.UI
             return button;
         }
 
+        private static Label Muted(string text)
+        {
+            var label = new Label(text);
+            label.AddToClassList("text-muted");
+            label.style.marginBottom = 6;
+            label.style.whiteSpace = WhiteSpace.Normal;
+            return label;
+        }
+
         private void AddIdentity(VisualElement row, string key, string label)
         {
             var field = Field(label);
+            field.SetValueWithoutNotify(_loadedText.TryGetValue(key, out var text) ? text : "");
             _identity[key] = field;
             row.Add(field);
         }

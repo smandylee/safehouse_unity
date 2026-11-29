@@ -187,6 +187,22 @@ namespace Safehouse.Data
             return profile;
         }
 
+        /// <summary>
+        /// Rewrites the open character's name, bio and Gundog sheet, keeping everything else (stash, money, health,
+        /// quests). Not while they are out on an expedition, whose fights read the sheet they left with.
+        /// Throws, changing nothing, if the character is away or the save fails.
+        /// </summary>
+        public Profile EditCharacter(string displayName, IReadOnlyDictionary<string, string> bio, GundogSheet sheet)
+        {
+            if (Profile.Status == CharacterSheet.OnExpedition)
+            {
+                throw new StorageException("A character's sheet cannot be changed while they are on an expedition.");
+            }
+
+            Commit(Profile.With(displayName: displayName, bio: bio, gundog: sheet ?? GundogSheet.Blank));
+            return Profile;
+        }
+
         /// <summary>Opens another character. The current one is untouched if that fails.</summary>
         public void Switch(string profileId, ICollection<string> notices = null)
         {

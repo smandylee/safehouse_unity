@@ -48,3 +48,7 @@ crashlytics-build.properties
 /local_data/
 /icon_cache/
 /[Aa]ssets/StreamingAssets/icons/
+
+# Rulebook captures and notes (copyrighted source, local only)
+/imagesetting/
+/rulebook/

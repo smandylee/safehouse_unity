@@ -286,10 +286,25 @@ The stash is the character's own size (10 x 20 by default, larger after a hideou
 - Quests have five objective kinds (deliver, extract from a map, spend with, reach standing, kill) and the
   quest line is a small sample (7 quests). Kills count for every party member standing when an enemy is beaten,
   and only reach a quest on extraction and only while that quest is available.
-- CHARACTER creates a character and stores the Gundog sheet. In an expedition fight the sheet scales firepower
-  (shooting skill + finesse armed, melee skill + muscle bare-handed), damage taken (build) and meds healing
-  (technique) - tunables in the Unity-only `gundog_combat.json`; a blank sheet fights exactly as the Python rules
-  do. Class arts are stored but have no fight effect yet. There is still no delete-character screen.
+- CHARACTER creates a character with a Gundog Revised sheet that follows the rulebook (profile schema 12): the 8
+  abilities (체격 inside 근력's band), 30 skills with levels 0-5 (capped by the lowest formula ability), skill
+  value = class modifiers + family base modifier + 10 × level (−50% on another class's specialty skill), all 64
+  class arts + 10 common arts (3 main + 2 sub at creation, common arts fill either; choice arts name a skill or
+  weapon), and derived durability / movement. Arts have no fight effect yet; XP growth, careers and age are not
+  modelled. Its EDIT mode (the default when a character is open) loads the open character's name, bio and sheet
+  and SAVEs them through `CharacterSession.EditCharacter`, keeping stash, money, health and quests; it is refused
+  while the character is on an expedition. A blank (pre-rulebook) sheet opens on the NEW defaults, and saving it
+  gives the character a class and moves their fights onto the rulebook. There is still no delete-character screen.
+- A party with at least one classed Gundog sheet fights by the rulebook (`Core/GundogFight.cs`, Unity-only
+  `gundog_fight.json`): 5-second rounds; penalty check (lethal check at 내구력 ≤ −1, recovery, bleeding); an
+  opposed 〈전술〉 roll for which side acts first; each shot a D% under skill + range-band + fire-mode modifier
+  − the largest condition minus; penetration = cartridge + skill LV + achievement vs the armor value picks
+  penetrating or non-penetrating dice, protection is subtracted, 10+ damage rolls the 2D9 shooting/melee
+  damage-penalty table (wounds, bleeding, daze checks on 〈강인함〉, death); one 〈의료〉 first-aid roll per
+  wounded member after the fight, spending the healer's meds. Tarkov gear is mapped onto book cards by weapon
+  class, caliber and armor class, and enemies onto NPC levels 2 (scav) / 3 (guards, raiders) / 4 (bosses) -
+  those mappings are ours. 내구력 lost is turned back into body-part health in proportion. A party with only blank
+  sheets (older characters) still fights by the Python rules (`CombatLoader.LoadPython()` forces that).
 - Hideout effects other than stash size / fuel consumption / production speed are not wired to combat or expeditions
   yet; the UI upgrades and saves them, but the systems that will read them are still Python-only.
 - Korean text (character bios, names) has no font yet - see "Fonts" above.

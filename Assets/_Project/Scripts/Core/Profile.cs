@@ -7,14 +7,14 @@ namespace Safehouse.Core
     /// One character, exactly as saved. Immutable: a change builds a new profile (see <see cref="With"/>),
     /// so a change that fails to save can never leave a half-changed one behind. The C# side of the Python
     /// models.Profile, plus the rig and backpack grids, which the Python save has no concept of (schema 7),
-    /// the personal room level (schema 8), the Gundog sheet (schema 9), and quest progress (schema 10) and quest kill progress (schema 11).
+    /// the personal room level (schema 8), the Gundog sheet (schema 9), quest progress (schema 10), quest kill progress (schema 11), and the rulebook Gundog sheet (schema 12).
     ///
     /// The constructor checks every field on its own; whether the items exist in the catalog and fit their
     /// grids needs the catalog, and is <see cref="ProfileRules.ValidateAgainstCatalog"/>.
     /// </summary>
     public sealed class Profile
     {
-        public const int SchemaVersion = 11;
+        public const int SchemaVersion = 12;
 
         public const int DefaultMoney = 500_000;
         public const int DefaultStashWidth = 10;
@@ -92,7 +92,7 @@ namespace Safehouse.Core
         public IReadOnlyDictionary<string, int> Abilities { get; }
         public PersonalRoom Room { get; }
 
-        /// <summary>Gundog Revised sheet. Scales expedition fights via <see cref="GundogCombatRules"/>.</summary>
+        /// <summary>Gundog Revised sheet. Expedition fights read it through <see cref="GundogFight"/>.</summary>
         public GundogSheet Gundog { get; }
 
         /// <summary>Which quests are done, and which maps have ever been extracted from. Unity-only.</summary>
@@ -125,8 +125,9 @@ namespace Safehouse.Core
             IReadOnlyDictionary<string, int> abilities = null,
             IReadOnlyDictionary<string, string> bio = null,
             GundogSheet gundog = null,
-            QuestProgress quests = null) =>
-            new Profile(ProfileId, DisplayName, money ?? Money,
+            QuestProgress quests = null,
+            string displayName = null) =>
+            new Profile(ProfileId, displayName ?? DisplayName, money ?? Money,
                 stash ?? Stash, rig ?? Rig, backpack ?? Backpack,
                 traders ?? Traders, status ?? Status, loadout ?? Loadout,
                 bodyParts ?? BodyParts, conditions ?? Conditions, bio ?? Bio, abilities ?? Abilities,

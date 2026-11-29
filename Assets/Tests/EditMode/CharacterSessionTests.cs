@@ -98,6 +98,46 @@ namespace Safehouse.Tests
             Assert.AreEqual("Ana", Open(NewId()).Profile.DisplayName, "an unknown id falls back");
         }
 
+        private static GundogSheet ClassedSheet() =>
+            new GundogSheet(Gundog.Abilities.ToDictionary(stat => stat.StatId, stat => 6), "medic", "assault",
+                new[] { new GundogArtPick(Gundog.FindClass("medic").Arts.First(art => art.Choice == GundogArtChoice.None).ArtId) },
+                new Dictionary<string, int> { ["medicine"] = 3 },
+                Enumerable.Repeat("", Gundog.CareerLines).ToList(), 2, "병장", "", "", "");
+
+        [Test]
+        public void EditingRewritesTheNameBioAndSheetButKeepsEverythingElse()
+        {
+            var session = Open();
+            session.Commit(session.Profile.With(money: 777));
+            var before = session.Profile;
+            var bio = before.Bio.ToDictionary(pair => pair.Key, pair => pair.Value);
+            bio[CharacterSheet.BioFields[0]] = "edited";
+
+            session.EditCharacter("Renamed", bio, ClassedSheet());
+
+            var saved = session.Repository.Load(before.ProfileId);
+            Assert.AreEqual("Renamed", saved.DisplayName);
+            Assert.AreEqual("edited", saved.Bio[CharacterSheet.BioFields[0]]);
+            Assert.AreEqual("medic", saved.Gundog.MainClass);
+            Assert.AreEqual(3, saved.Gundog.SkillLevels["medicine"]);
+            Assert.AreEqual("병장", saved.Gundog.Rank);
+            Assert.AreEqual(777, saved.Money);
+            Assert.AreEqual(before.Stash.Stash.Count, saved.Stash.Stash.Count);
+            Assert.AreEqual("Renamed", session.Profile.DisplayName, "the edit is the open character now");
+        }
+
+        [Test]
+        public void ASheetCannotBeEditedWhileTheCharacterIsOnAnExpedition()
+        {
+            var session = Open();
+            session.Commit(session.Profile.With(status: CharacterSheet.OnExpedition));
+            var before = session.Profile;
+
+            Assert.Throws<StorageException>(() => session.EditCharacter("Nope", before.Bio, ClassedSheet()));
+            Assert.AreSame(before, session.Profile);
+            Assert.IsFalse(session.Repository.Load(before.ProfileId).Gundog.HasClass);
+        }
+
         [Test]
         public void ACommittedChangeIsOnDiskAndBecomesTheOpenCharacter()
         {

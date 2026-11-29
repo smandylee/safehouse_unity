@@ -149,11 +149,15 @@ namespace Safehouse.Data
                 new JProperty(stat.StatId, sheet.Abilities[stat.StatId]))),
             ["main_class"] = sheet.MainClass,
             ["sub_class"] = sheet.SubClass,
-            ["arts"] = new JArray(sheet.Arts),
+            ["arts"] = new JArray(sheet.Arts.Select(pick => new JObject
+            {
+                ["art"] = pick.ArtId,
+                ["choice"] = pick.Choice,
+            })),
+            ["skill_levels"] = new JObject(sheet.SkillLevels.Where(pair => pair.Value > 0)
+                .Select(pair => new JProperty(pair.Key, pair.Value))),
             ["career"] = new JArray(sheet.Career),
             ["reward_points"] = sheet.RewardPoints,
-            ["movement"] = sheet.Movement,
-            ["durability"] = sheet.Durability,
             ["rank"] = sheet.Rank,
             ["language"] = sheet.Language,
             ["occupation"] = sheet.Occupation,
@@ -167,11 +171,14 @@ namespace Safehouse.Data
                 Obj(sheet["abilities"], "gundog abilities").Properties().ToDictionary(p => p.Name, p => Int(p.Value, p.Name)),
                 Str(sheet["main_class"], "main_class"),
                 Str(sheet["sub_class"], "sub_class"),
-                Arr(sheet["arts"], "arts").Select(entry => Str(entry, "art")),
+                Arr(sheet["arts"], "arts").Select(entry =>
+                {
+                    var pick = Obj(entry, "art");
+                    return new GundogArtPick(Str(pick["art"], "art"), Str(pick["choice"], "choice"));
+                }),
+                Obj(sheet["skill_levels"], "skill_levels").Properties().ToDictionary(p => p.Name, p => Int(p.Value, p.Name)),
                 Arr(sheet["career"], "career").Select(entry => Str(entry, "career")).ToList(),
                 Int(sheet["reward_points"], "reward_points"),
-                Int(sheet["movement"], "movement"),
-                Int(sheet["durability"], "durability"),
                 Str(sheet["rank"], "rank"),
                 Str(sheet["language"], "language"),
                 Str(sheet["occupation"], "occupation"),

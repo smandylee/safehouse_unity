@@ -6,8 +6,8 @@ namespace Safehouse.Core
 {
     /// <summary>
     /// How a fight during an expedition is decided. Gear numbers come from the game; every tunable
-    /// number lives in combat.json. The Gundog sheet's pull on a fight (Unity-only) lives apart in
-    /// <see cref="Gundog"/> (gundog_combat.json), and is null when that file is not loaded.
+    /// number lives in combat.json. The Gundog Revised rulebook fight (Unity-only) lives apart in
+    /// <see cref="Rulebook"/> (gundog_fight.json), and is null when that file is not loaded.
     /// </summary>
     public sealed class CombatNumbers
     {
@@ -25,7 +25,7 @@ namespace Safehouse.Core
             IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> hitLocation,
             IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> injuryChances,
             IReadOnlyDictionary<string, int> untreatedBleedDamage, int fractureFirepowerPenaltyPercent,
-            GundogCombatNumbers gundog = null)
+            GundogFightNumbers rulebook = null)
         {
             Weapon = weapon;
             Engagement = engagement;
@@ -49,7 +49,7 @@ namespace Safehouse.Core
             InjuryChances = injuryChances;
             UntreatedBleedDamage = untreatedBleedDamage;
             FractureFirepowerPenaltyPercent = fractureFirepowerPenaltyPercent;
-            Gundog = gundog;
+            Rulebook = rulebook;
         }
 
         public IReadOnlyDictionary<string, int> Weapon { get; }
@@ -75,8 +75,11 @@ namespace Safehouse.Core
         public IReadOnlyDictionary<string, int> UntreatedBleedDamage { get; }
         public int FractureFirepowerPenaltyPercent { get; }
 
-        /// <summary>How a character's Gundog sheet shifts their fighting, or null to ignore sheets entirely.</summary>
-        public GundogCombatNumbers Gundog { get; }
+        /// <summary>
+        /// The Gundog Revised fight, or null for the Python rules. Even when set, a party in which nobody has a
+        /// classed Gundog sheet still fights by the Python rules.
+        /// </summary>
+        public GundogFightNumbers Rulebook { get; }
     }
 
     public sealed class Enemy
@@ -120,8 +123,7 @@ namespace Safehouse.Core
         public Fighter(string characterId, string name, IReadOnlyDictionary<string, int> bodyParts,
             IReadOnlyDictionary<string, int> maxBodyParts, IReadOnlyDictionary<string, string[]> conditions,
             WeaponStats weapon, AmmoStats ammo, IReadOnlyDictionary<string, int> armorClasses, int healPool,
-            bool stopsLightBleed, bool stopsHeavyBleed, bool treatsFracture,
-            int firepowerPercent = CombatRules.Percent, int damageTakenPercent = CombatRules.Percent)
+            bool stopsLightBleed, bool stopsHeavyBleed, bool treatsFracture, GundogSheet sheet = null)
         {
             CharacterId = characterId;
             Name = name;
@@ -140,8 +142,7 @@ namespace Safehouse.Core
             StopsLightBleed = stopsLightBleed;
             StopsHeavyBleed = stopsHeavyBleed;
             TreatsFracture = treatsFracture;
-            FirepowerPercent = firepowerPercent;
-            DamageTakenPercent = damageTakenPercent;
+            Sheet = sheet;
         }
 
         public string CharacterId { get; }
@@ -157,11 +158,8 @@ namespace Safehouse.Core
         public bool StopsHeavyBleed { get; }
         public bool TreatsFracture { get; }
 
-        /// <summary>The Gundog sheet's scaling of this fighter's own firepower; 100 is none.</summary>
-        public int FirepowerPercent { get; }
-
-        /// <summary>The Gundog sheet's scaling of the damage this fighter takes; 100 is none.</summary>
-        public int DamageTakenPercent { get; }
+        /// <summary>The character's Gundog sheet for a rulebook fight, or null to fight by the Python rules.</summary>
+        public GundogSheet Sheet { get; }
 
         public int Health => BodyParts.Values.Sum();
         public int MaxHealth => MaxBodyParts.Values.Sum();
@@ -169,8 +167,7 @@ namespace Safehouse.Core
         public bool Fractured => Conditions.Values.Any(list => list.Contains("fracture"));
 
         public Fighter Copy() => new Fighter(CharacterId, Name, BodyParts, MaxBodyParts, Conditions,
-            Weapon, Ammo, ArmorClasses, HealPool, StopsLightBleed, StopsHeavyBleed, TreatsFracture,
-            FirepowerPercent, DamageTakenPercent);
+            Weapon, Ammo, ArmorClasses, HealPool, StopsLightBleed, StopsHeavyBleed, TreatsFracture, Sheet);
     }
 
     public sealed class EncounterResult
@@ -298,11 +295,6 @@ namespace Safehouse.Core
                 firepower *= (Percent - numbers.FractureFirepowerPenaltyPercent) / (double)Percent;
             }
 
-            if (fighter.FirepowerPercent != Percent)
-            {
-                firepower *= fighter.FirepowerPercent / (double)Percent;
-            }
-
             return firepower;
         }
 
@@ -428,6 +420,11 @@ namespace Safehouse.Core
         public static (List<Fighter> Party, EncounterResult Result) ResolveEncounter(
             IReadOnlyList<Fighter> party, Enemy enemy, string engagementRange, PythonRandom random, CombatNumbers numbers)
         {
+            if (UsesRulebook(party, numbers))
+            {
+                return GundogFight.ResolveEncounter(party, enemy, engagementRange, random, numbers);
+            }
+
             var standing = party.Where(fighter => fighter.Standing).ToList();
             if (standing.Count == 0)
             {
@@ -446,11 +443,6 @@ namespace Safehouse.Core
             var part = random.Choices(parts, parts.Select(name => (double)weights[name]).ToList());
             var armorClass = target.ArmorClasses.TryGetValue(part, out var worn) ? worn : 0;
             var incoming = EnemyFirepower(enemy, armorClass, numbers) * seconds;
-            if (target.DamageTakenPercent != Percent)
-            {
-                incoming *= target.DamageTakenPercent / (double)Percent;
-            }
-
             incoming = Math.Round(incoming * random.RandInt(numbers.SwingLow, numbers.SwingHigh) / Percent, MidpointRounding.ToEven);
             var partHealth = target.BodyParts[part];
             var hurt = Math.Max(0, partHealth - (int)incoming);
@@ -527,7 +519,11 @@ namespace Safehouse.Core
             return (after, result);
         }
 
-        private static (Fighter Fighter, string[] Treated) Treat(Fighter fighter)
+        /// <summary>A rulebook fight when its numbers are loaded and someone standing has a classed Gundog sheet.</summary>
+        public static bool UsesRulebook(IReadOnlyList<Fighter> party, CombatNumbers numbers) =>
+            numbers.Rulebook != null && party.Any(fighter => fighter.Standing && fighter.Sheet?.HasClass == true);
+
+        internal static (Fighter Fighter, string[] Treated) Treat(Fighter fighter)
         {
             var cures = new HashSet<string>();
             if (fighter.StopsLightBleed) { cures.Add("light_bleed"); }
@@ -553,12 +549,11 @@ namespace Safehouse.Core
             return (WithParts(fighter, fighter.BodyParts, conditions, fighter.HealPool), treated.ToArray());
         }
 
-        private static Fighter WithParts(Fighter fighter, IReadOnlyDictionary<string, int> bodyParts,
+        internal static Fighter WithParts(Fighter fighter, IReadOnlyDictionary<string, int> bodyParts,
             IReadOnlyDictionary<string, string[]> conditions, int healPool) =>
             new Fighter(fighter.CharacterId, fighter.Name, bodyParts, fighter.MaxBodyParts, conditions,
                 fighter.Weapon, fighter.Ammo, fighter.ArmorClasses, healPool,
-                fighter.StopsLightBleed, fighter.StopsHeavyBleed, fighter.TreatsFracture,
-                fighter.FirepowerPercent, fighter.DamageTakenPercent);
+                fighter.StopsLightBleed, fighter.StopsHeavyBleed, fighter.TreatsFracture, fighter.Sheet);
 
         private static Dictionary<string, string[]> CopyConditions(Dictionary<string, string[]> conditions)
         {

@@ -44,7 +44,7 @@ namespace Safehouse.Data
             new Dictionary<int, Func<JObject, JObject>>
             {
                 [1] = V1ToV2, [2] = V2ToV3, [3] = V3ToV4, [4] = V4ToV5, [5] = V5ToV6, [6] = V6ToV7, [7] = V7ToV8,
-                [8] = V8ToV9, [9] = V9ToV10, [10] = V10ToV11,
+                [8] = V8ToV9, [9] = V9ToV10, [10] = V10ToV11, [11] = V11ToV12,
             };
 
         /// <summary>
@@ -201,16 +201,16 @@ namespace Safehouse.Data
         private static JObject V8ToV9(JObject raw)
         {
             // A blank Gundog sheet. Expeditions do not read it.
-            var blank = GundogSheet.Blank;
+            // The schema-9 ability ids, frozen here: V11ToV12 renames two of them.
             raw["schema_version"] = 9;
             raw["gundog"] = new JObject
             {
-                ["abilities"] = new JObject(Gundog.Abilities.Select(stat =>
-                    new JProperty(stat.StatId, blank.Abilities[stat.StatId]))),
+                ["abilities"] = new JObject(new[] { "muscle", "finesse", "agility", "sense", "perception", "charm",
+                    "build", "humanity" }.Select(id => new JProperty(id, Gundog.AbilityDefault))),
                 ["main_class"] = "",
                 ["sub_class"] = "",
                 ["arts"] = new JArray(),
-                ["career"] = new JArray(blank.Career),
+                ["career"] = new JArray(Enumerable.Repeat("", Gundog.CareerLines)),
                 ["reward_points"] = 0,
                 ["movement"] = 0,
                 ["durability"] = 0,
@@ -240,6 +240,61 @@ namespace Safehouse.Data
             raw["schema_version"] = 11;
             ((JObject)raw["quests"])["kill_progress"] = new JObject();
             return raw;
+        }
+
+        private static JObject V11ToV12(JObject raw)
+        {
+            // The Gundog sheet follows the rulebook: 지각 was really 지력 (intellect) and 인간 was 외견 (looks);
+            // 체격 must sit inside 근력's band; durability and movement are now derived; skills get levels; and
+            // arts become {art, choice} picks, at most 3 from the main class and 2 from the sub class.
+            raw["schema_version"] = 12;
+            var sheet = (JObject)raw["gundog"];
+            var abilities = (JObject)sheet["abilities"];
+            Rename(abilities, "perception", Gundog.Intellect);
+            Rename(abilities, "humanity", Gundog.Looks);
+            var band = Gundog.BuildRange(abilities[Gundog.Strength].Value<int>());
+            abilities[Gundog.Build] = Math.Max(band.Min, Math.Min(band.Max, abilities[Gundog.Build].Value<int>()));
+            sheet.Remove("movement");
+            sheet.Remove("durability");
+            sheet["skill_levels"] = new JObject();
+
+            var main = sheet["main_class"]?.Value<string>() ?? "";
+            var sub = sheet["sub_class"]?.Value<string>() ?? "";
+            var kept = new JArray();
+            int fromMain = 0, fromSub = 0;
+            foreach (var entry in (JArray)sheet["arts"])
+            {
+                var art = Gundog.FindArt(entry.Value<string>());
+                if (art == null || kept.Count >= Gundog.CreationArts)
+                {
+                    continue;
+                }
+
+                if (art.ClassId == main && (main == sub || fromMain < Gundog.CreationMainArts))
+                {
+                    fromMain++;
+                }
+                else if (art.ClassId == sub && main != sub && fromSub < Gundog.CreationSubArts)
+                {
+                    fromSub++;
+                }
+                else
+                {
+                    continue;
+                }
+
+                kept.Add(new JObject { ["art"] = art.ArtId, ["choice"] = "" });
+            }
+
+            sheet["arts"] = kept;
+            return raw;
+        }
+
+        private static void Rename(JObject target, string from, string to)
+        {
+            var value = target[from];
+            target.Remove(from);
+            target[to] = value ?? Gundog.AbilityDefault;
         }
 
         private static JObject EmptyGrid(int width, int height) => new JObject

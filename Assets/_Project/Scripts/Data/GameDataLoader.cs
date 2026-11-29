@@ -42,15 +42,15 @@ namespace Safehouse.Data
         public const string Quests = "quests";
 
         /// <summary>
-        /// How a character's Gundog sheet shifts an expedition fight. Unity-only content, not copied from the
-        /// Python build: see <see cref="Safehouse.Core.GundogCombatNumbers"/>.
+        /// The Gundog Revised rulebook fight and how Tarkov gear maps onto its cards. Unity-only content, not
+        /// copied from the Python build: see <see cref="Safehouse.Core.GundogFightNumbers"/>.
         /// </summary>
-        public const string GundogCombat = "gundog_combat";
+        public const string GundogFight = "gundog_fight";
 
         public static readonly IReadOnlyList<string> All = new[]
         {
             Items, Traders, Maps, Gear, Containers, Combat, RaidNodes, MapsOverrides, Hideout, Locations, Quests,
-            GundogCombat,
+            GundogFight,
         };
     }
 

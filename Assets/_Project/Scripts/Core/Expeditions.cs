@@ -263,9 +263,9 @@ namespace Safehouse.Core
         }
 
         /// <summary>
-        /// One character as a fighter. With <paramref name="numbers"/> carrying <see cref="CombatNumbers.Gundog"/>,
-        /// their Gundog sheet scales firepower, damage taken and meds healing; without it, or with a blank sheet,
-        /// they fight exactly as the Python rules have it.
+        /// One character as a fighter. With <paramref name="numbers"/> carrying <see cref="CombatNumbers.Rulebook"/>,
+        /// the fighter carries their Gundog sheet, and a party with a classed sheet fights by the rulebook
+        /// (<see cref="GundogFight"/>); without it, or with only blank sheets, they fight by the Python rules.
         /// </summary>
         public static Fighter BuildFighter(Profile profile, GearData gear, CombatNumbers numbers = null)
         {
@@ -292,25 +292,10 @@ namespace Safehouse.Core
 
             var max = CharacterSheet.BodyPartMaxHealth.ToDictionary(pair => pair.Key, pair => pair.Value);
             var healPool = med == null ? 0 : med.Heal * med.Uses;
-            var firepower = CombatRules.Percent;
-            var damageTaken = CombatRules.Percent;
-            var tuning = numbers?.Gundog;
-            if (tuning != null)
-            {
-                var sheet = profile.Gundog;
-                firepower = GundogCombatRules.FirepowerPercent(sheet, weapon != null && ammo != null, tuning);
-                damageTaken = GundogCombatRules.DamageTakenPercent(sheet, tuning);
-                var heal = GundogCombatRules.HealPercent(sheet, tuning);
-                if (heal != CombatRules.Percent)
-                {
-                    healPool = healPool * heal / CombatRules.Percent;
-                }
-            }
-
             return new Fighter(profile.ProfileId, profile.DisplayName, profile.BodyParts, max, conditions,
                 weapon, ammo, gear.ArmorClasses(armorIds), healPool,
                 med != null && med.StopsLightBleed, med != null && med.StopsHeavyBleed, med != null && med.TreatsFracture,
-                firepower, damageTaken);
+                numbers?.Rulebook != null ? profile.Gundog : null);
         }
 
         public static int CarryLimit(Profile profile, GearData gear) =>
