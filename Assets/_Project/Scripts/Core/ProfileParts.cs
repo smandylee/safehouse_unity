@@ -94,13 +94,48 @@ namespace Safehouse.Core
     }
 
     /// <summary>
-    /// A character's standing with one trader. Kept and written back exactly even though trading is not
-    /// ported yet, so loading and saving a profile never loses it.
+    /// The last 〈조달〉 check on one offer (<see cref="GundogAcquisition"/>): a success opens it for good; a failure
+    /// locks it for the restock window it was rolled in.
+    /// </summary>
+    public sealed class OfferAcquisition
+    {
+        public OfferAcquisition(string offerId, long window, bool success)
+        {
+            OfferId = Validate.Identifier(offerId, "offer_id");
+            if (window < 0 || window > CharacterSheet.MaxSpent)
+            {
+                throw new ValidationException("Acquisition window is out of range.");
+            }
+
+            Window = window;
+            Success = success;
+        }
+
+        public string OfferId { get; }
+        public long Window { get; }
+        public bool Success { get; }
+    }
+
+    /// <summary>
+    /// A character's standing with one trader: spending, standing, this window's purchases, and the 〈조달〉
+    /// checks made on their offers.
     /// </summary>
     public sealed class TraderState
     {
-        public TraderState(string traderId, long spent, int standing, IEnumerable<OfferPurchase> purchases)
+        public TraderState(string traderId, long spent, int standing, IEnumerable<OfferPurchase> purchases,
+            IEnumerable<OfferAcquisition> acquisitions = null)
         {
+            Acquisitions = (acquisitions ?? Enumerable.Empty<OfferAcquisition>()).ToList();
+            if (Acquisitions.Count > TradeLimits.MaxOffers)
+            {
+                throw new ValidationException($"A trader may record at most {TradeLimits.MaxOffers} acquisitions.");
+            }
+
+            if (Acquisitions.Select(entry => entry.OfferId).Distinct().Count() != Acquisitions.Count)
+            {
+                throw new ValidationException("A trader lists an acquisition more than once.");
+            }
+
             TraderId = Validate.Identifier(traderId, "trader_id");
             if (spent < 0 || spent > CharacterSheet.MaxSpent)
             {
@@ -125,6 +160,7 @@ namespace Safehouse.Core
         public long Spent { get; }
         public int Standing { get; }
         public IReadOnlyList<OfferPurchase> Purchases { get; }
+        public IReadOnlyList<OfferAcquisition> Acquisitions { get; }
     }
 
     /// <summary>

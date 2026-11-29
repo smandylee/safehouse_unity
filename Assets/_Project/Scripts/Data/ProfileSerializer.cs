@@ -61,6 +61,12 @@ namespace Safehouse.Data
                         ["window"] = purchase.Window,
                         ["count"] = purchase.Count,
                     })),
+                    ["acquisitions"] = new JArray(state.Acquisitions.Select(entry => new JObject
+                    {
+                        ["offer_id"] = entry.OfferId,
+                        ["window"] = entry.Window,
+                        ["success"] = entry.Success,
+                    })),
                 })),
                 ["status"] = profile.Status,
                 ["loadout"] = new JArray(profile.Loadout.Items.Select(worn => new JObject
@@ -107,7 +113,7 @@ namespace Safehouse.Data
         }));
 
         /// <summary>
-        /// Reads a current-schema (11) profile. Older documents go through <see cref="ProfileMigrations.Upgrade"/>
+        /// Reads a current-schema (13) profile. Older documents go through <see cref="ProfileMigrations.Upgrade"/>
         /// first; anything else - including a newer schema - is refused rather than guessed at.
         /// </summary>
         public static Profile FromJson(JToken document)
@@ -162,6 +168,8 @@ namespace Safehouse.Data
             ["language"] = sheet.Language,
             ["occupation"] = sheet.Occupation,
             ["era"] = sheet.Era,
+            ["experience"] = sheet.Experience,
+            ["extra_arts"] = sheet.ExtraArts,
         };
 
         private static GundogSheet ReadGundog(JToken token)
@@ -182,7 +190,9 @@ namespace Safehouse.Data
                 Str(sheet["rank"], "rank"),
                 Str(sheet["language"], "language"),
                 Str(sheet["occupation"], "occupation"),
-                Str(sheet["era"], "era"));
+                Str(sheet["era"], "era"),
+                Int(sheet["experience"], "experience"),
+                Int(sheet["extra_arts"], "extra_arts"));
         }
 
         private static JObject QuestsJson(QuestProgress progress) => new JObject
@@ -253,6 +263,18 @@ namespace Safehouse.Data
                     var purchase = Obj(entry, "Each purchase");
                     return new OfferPurchase(Str(purchase["offer_id"], "offer_id"),
                         Long(purchase["window"], "window"), Int(purchase["count"], "count"));
+                }),
+                Arr(state["acquisitions"], "acquisitions").Select(entry =>
+                {
+                    var acquisition = Obj(entry, "Each acquisition");
+                    var success = acquisition["success"];
+                    if (success == null || success.Type != JTokenType.Boolean)
+                    {
+                        throw new ValidationException("acquisition success must be true or false.");
+                    }
+
+                    return new OfferAcquisition(Str(acquisition["offer_id"], "offer_id"),
+                        Long(acquisition["window"], "window"), success.Value<bool>());
                 }));
         }
 

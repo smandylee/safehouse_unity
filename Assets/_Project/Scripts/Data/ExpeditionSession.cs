@@ -182,7 +182,7 @@ namespace Safehouse.Data
             }
 
             var current = LoadParty(expedition);
-            var fighters = Fighters(current);
+            var fighters = Fighters(current, expedition);
             var limits = Limits(current);
             var resolved = ExpeditionRules.ResolveZone(expedition, _maps[expedition.MapId], _catalog,
                 new LootTables(_catalog, _containers), _gear, _combat, fighters, limits);
@@ -193,7 +193,7 @@ namespace Safehouse.Data
         public Expedition Move(Expedition expedition, string nodeId)
         {
             var current = LoadParty(expedition);
-            var resolved = ExpeditionRules.Move(expedition, nodeId, _maps[expedition.MapId], _combat, _raids, Fighters(current));
+            var resolved = ExpeditionRules.Move(expedition, nodeId, _maps[expedition.MapId], _combat, _raids, Fighters(current, expedition));
             Commit(resolved.Expedition, ExpeditionRules.SyncProfiles(current, resolved.Fighters), null);
             return resolved.Expedition;
         }
@@ -202,7 +202,7 @@ namespace Safehouse.Data
         {
             var current = LoadParty(expedition);
             var resolved = ExpeditionRules.Choose(expedition, choiceIndex, _maps[expedition.MapId], _catalog,
-                new LootTables(_catalog, _containers), _raids, _gear, _combat, Fighters(current), Limits(current));
+                new LootTables(_catalog, _containers), _raids, _gear, _combat, Fighters(current, expedition), Limits(current));
             var changed = ExpeditionRules.SyncProfiles(current, resolved.Fighters);
             var done = resolved.Expedition;
             if (done.Loot.Count > 0)
@@ -231,7 +231,7 @@ namespace Safehouse.Data
         {
             var current = LoadParty(expedition);
             var resolved = ExpeditionRules.LeaveZone(expedition, action, _maps[expedition.MapId], _raids, _gear, _combat,
-                Fighters(current));
+                Fighters(current, expedition));
             Commit(resolved.Expedition, ExpeditionRules.SyncProfiles(current, resolved.Fighters), null);
             return resolved.Expedition.Status == ExpeditionStatus.AwaitingChoice
                 ? ChooseExtract(resolved.Expedition)
@@ -268,8 +268,10 @@ namespace Safehouse.Data
                 }
 
                 var profile = delivery.Profiles.ContainsKey(profileId) ? delivery.Profiles[profileId] : current[profileId];
+                // Out alive: main objective (2 XP) and survival (1 XP), rulebook p192.
                 profile = profile.With(status: CharacterSheet.Active,
-                    quests: profile.Quests.WithExtractedMap(expedition.MapId));
+                    quests: profile.Quests.WithExtractedMap(expedition.MapId),
+                    gundog: GundogGrowth.Award(profile.Gundog, GundogGrowth.ExtractionAward));
                 // Kills only count once the character is out alive with them.
                 changed[profileId] = expedition.Kills.TryGetValue(profileId, out var kills)
                     ? QuestRules.CreditKills(profile, _quests, expedition.MapId, kills)
@@ -298,8 +300,9 @@ namespace Safehouse.Data
         private Dictionary<string, Profile> LoadParty(Expedition expedition) =>
             expedition.Party.ToDictionary(id => id, id => _profiles.Load(id));
 
-        private Dictionary<string, Fighter> Fighters(Dictionary<string, Profile> party) =>
-            party.ToDictionary(pair => pair.Key, pair => ExpeditionRules.BuildFighter(pair.Value, _gear, _combat));
+        private Dictionary<string, Fighter> Fighters(Dictionary<string, Profile> party, Expedition expedition) =>
+            party.ToDictionary(pair => pair.Key, pair => ExpeditionRules.BuildFighter(pair.Value, _gear, _combat, _catalog,
+                expedition.ArtsUsed.TryGetValue(pair.Key, out var used) ? used : null));
 
         private Dictionary<string, int> Limits(Dictionary<string, Profile> party) =>
             party.ToDictionary(pair => pair.Key, pair => ExpeditionRules.CarryLimit(pair.Value, _gear));

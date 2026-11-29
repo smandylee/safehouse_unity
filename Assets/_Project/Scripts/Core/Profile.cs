@@ -14,7 +14,7 @@ namespace Safehouse.Core
     /// </summary>
     public sealed class Profile
     {
-        public const int SchemaVersion = 12;
+        public const int SchemaVersion = 13;
 
         public const int DefaultMoney = 500_000;
         public const int DefaultStashWidth = 10;

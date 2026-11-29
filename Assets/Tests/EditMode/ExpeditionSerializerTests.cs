@@ -95,10 +95,10 @@ namespace Safehouse.Tests
         }
 
         [Test]
-        public void ASchemaSixFileIsRefused()
+        public void AFileFromANewerSchemaIsRefused()
         {
             var json = ExpeditionSerializer.ToJson(Direct("gas-station"));
-            json["schema_version"] = 6;
+            json["schema_version"] = Expedition.SchemaVersion + 1;
 
             Assert.Throws<ValidationException>(() => ExpeditionSerializer.FromJson(json));
         }

@@ -408,6 +408,9 @@ namespace Safehouse.Core
     /// <summary>
     /// A Gundog Revised fight between a party and one enemy, round by round (book pp.134-147). Damage is tracked as
     /// 내구력 and turned back into body-part health for the rest of the game when the fight ends.
+    /// Class and common arts the party has (and has not used yet this expedition - each is once per mission) are
+    /// played automatically: always-on arts all the time, the one-shot ones only when the fight is pressing (a
+    /// guard or boss, or a member down to half 내구력), so they are not spent on the first scav.
     /// </summary>
     public static class GundogFight
     {
@@ -418,12 +421,13 @@ namespace Safehouse.Core
             IReadOnlyList<Fighter> party, Enemy enemy, string engagementRange, PythonRandom random, CombatNumbers numbers)
         {
             var rules = numbers.Rulebook;
-            var ours = party.Where(fighter => fighter.Standing).Select(fighter => Combatant.ForFighter(fighter, rules)).ToList();
-            var them = Combatant.ForEnemy(enemy, rules);
+            var fight = new Fight(rules, random,
+                party.Where(fighter => fighter.Standing).Select(fighter => Combatant.ForFighter(fighter, rules)).ToList(),
+                Combatant.ForEnemy(enemy, rules));
             var band = Math.Max(0, GundogFightNumbers.Bands.ToList().IndexOf(engagementRange));
             var maxRounds = Math.Max(1, numbers.MaxSeconds / rules.RoundSeconds);
             var rounds = 0;
-            while (rounds < maxRounds && ours.Count > 0)
+            while (rounds < maxRounds && fight.Ours.Count > 0)
             {
                 if (rounds > 0 && rounds % rules.CloseInRounds == 0 && band > 0)
                 {
@@ -431,17 +435,19 @@ namespace Safehouse.Core
                 }
 
                 rounds++;
-                foreach (var body in ours.Concat(new[] { them }))
+                foreach (var body in fight.All)
                 {
-                    PenaltyCheck(body, random);
+                    body.StartRound();
+                    PenaltyCheck(fight, body);
                 }
 
-                if (them.Out || ours.All(body => body.Out))
+                if (fight.Over)
                 {
                     break;
                 }
 
-                foreach (var actor in Order(ours, them, random))
+                RoundArts(fight, band);
+                foreach (var actor in Order(fight, band))
                 {
                     if (!actor.CanAct)
                     {
@@ -454,35 +460,43 @@ namespace Safehouse.Core
                         continue;
                     }
 
-                    var target = actor.IsParty ? them : PickTarget(ours, random);
+                    var target = actor.IsParty ? fight.Them : PickTarget(fight.Ours, random);
                     if (target == null || target.Out)
                     {
                         break;
                     }
 
-                    Attack(actor, target, band, rules, random);
+                    Attack(fight, actor, target, band);
+
+                    // 《건 액션》 / 《알카난》: one more shot or strike, apart from the action.
+                    if (actor.IsParty && !target.Out && fight.Pressing
+                        && (actor.Weapon != null ? fight.Use(actor, "assault-1") : band == 0 && fight.Use(actor, "grappler-1")))
+                    {
+                        Attack(fight, actor, target, band);
+                    }
+
                     actor.Shock = 0;
                     actor.LightWound = 0;
                 }
 
-                foreach (var body in ours.Concat(new[] { them }))
+                foreach (var body in fight.All)
                 {
                     body.Unstable = false;
                 }
 
-                if (them.Out || ours.All(body => body.Out))
+                if (fight.Over)
                 {
                     break;
                 }
             }
 
-            return Finish(party, ours, enemy, them.Out, rounds * rules.RoundSeconds, random);
+            return Finish(party, fight, enemy, rounds * rules.RoundSeconds);
         }
 
         // ---- one round ----
 
         /// <summary>Lethal checks, recovery checks, then bleeding (book p.135).</summary>
-        private static void PenaltyCheck(Combatant body, PythonRandom random)
+        private static void PenaltyCheck(Fight fight, Combatant body)
         {
             if (body.Dead)
             {
@@ -491,26 +505,127 @@ namespace Safehouse.Core
 
             if (body.Durability <= -1 && !body.LethalPassed)
             {
-                if (DualRoll.TwoD9(random) >= -body.Durability)
+                if (DualRoll.TwoD9(fight.Random) >= -body.Durability)
                 {
                     body.LethalPassed = true;
                 }
-                else
+                else if (!Revive(fight, body))
                 {
                     body.Dead = true;
                     return;
                 }
             }
 
-            if (body.Dazed && !body.Unconscious && DualRoll.Roll(body.Toughness, body.ToughnessLevel, random).Success)
+            // 《아다만시》: shake off a daze, or a knockout while 내구력 is above 0.
+            if (body.IsParty && (body.Dazed || (body.Unconscious && body.Durability > 0)) && fight.Use(body, "common-1"))
+            {
+                body.Dazed = false;
+                body.Unconscious = false;
+            }
+
+            if (body.Dazed && !body.Unconscious && DualRoll.Roll(body.Toughness, body.ToughnessLevel, fight.Random).Success)
             {
                 body.Dazed = false;
             }
 
-            var bled = body.Bleeds.Sum(dice => Math.Max(0, dice.Roll(random)));
+            var bled = body.Bleeds.Sum(dice => Math.Max(0, dice.Roll(fight.Random)));
             if (bled > 0)
             {
                 Hurt(body, bled);
+            }
+        }
+
+        /// <summary>《리바이브》: another member redoes a failed lethal check; passing it leaves the target knocked out but alive.</summary>
+        private static bool Revive(Fight fight, Combatant body)
+        {
+            if (!body.IsParty)
+            {
+                return false;
+            }
+
+            var medic = fight.Ours.FirstOrDefault(other => other != body && !other.Out && other.Ready("medic-8") != null);
+            if (medic == null || !fight.Use(medic, "medic-8"))
+            {
+                return false;
+            }
+
+            if (DualRoll.TwoD9(fight.Random) < -body.Durability)
+            {
+                return false;
+            }
+
+            body.LethalPassed = true;
+            body.Unconscious = true;
+            return true;
+        }
+
+        /// <summary>Arts that last one round, played at its start when the fight is pressing.</summary>
+        private static void RoundArts(Fight fight, int band)
+        {
+            if (!fight.Pressing)
+            {
+                return;
+            }
+
+            foreach (var body in fight.Ours.Where(body => body.CanAct))
+            {
+                if (body.Weapon != null)
+                {
+                    // 《슈어 샷》, or 《샤프 슈터》 with a rifle (the two do not stack).
+                    if (fight.Use(body, "assault-5") || (body.IsRifle && fight.Use(body, "sniper-1")))
+                    {
+                        body.RoundBonus += 20;
+                    }
+                }
+                else if (band == 0 && fight.Use(body, "grappler-7"))
+                {
+                    body.RoundBonus += 20; // 《마샬 아츠》
+                }
+
+                var skill = body.Weapon?.Skill ?? "martial_arts";
+                if (fight.Use(body, "common-10", choice => choice == skill))
+                {
+                    body.RoundBonus += 10; // 《미들 네임》 on the attack skill
+                }
+
+                if (body.ConditionMinus >= 20 && fight.Use(body, "common-3"))
+                {
+                    body.IgnoreConditions = true; // 《엔돌핀》
+                }
+
+                if (fight.Use(body, "grappler-6"))
+                {
+                    body.IncomingMinus += 20; // 《파 시어》
+                }
+            }
+
+            if (fight.UseAny("commander-2"))
+            {
+                foreach (var body in fight.Ours)
+                {
+                    body.RoundBonus += 10; // 《어택 포메이션》
+                }
+            }
+
+            if (fight.UseAny("commander-3"))
+            {
+                foreach (var body in fight.Ours)
+                {
+                    body.IncomingMinus += 10; // 《커버 포메이션》
+                }
+            }
+
+            if (fight.UseAny("operator-7"))
+            {
+                fight.Them.RoundBonus -= 20; // 《플로우 디텍션》
+            }
+
+            var adviser = fight.Ours.FirstOrDefault(body => body.CanAct && body.Ready("operator-1") != null);
+            var advised = fight.Ours.Where(body => body != adviser && body.CanAct).OrderByDescending(body => body.Rate)
+                .FirstOrDefault();
+            if (adviser != null && advised != null && fight.Use(adviser, "operator-1"))
+            {
+                advised.RoundBonus += 20; // 《어드바이스》
             }
         }
 
@@ -518,26 +633,57 @@ namespace Safehouse.Core
         /// The tactics check: each side's best tactician makes an opposed 〈전술〉 roll and the winner's side acts
         /// first, each side in descending 〈전술〉 rate; anyone Unstable acts last.
         /// </summary>
-        private static List<Combatant> Order(List<Combatant> ours, Combatant them, PythonRandom random)
+        private static List<Combatant> Order(Fight fight, int band)
         {
+            var ours = fight.Ours;
+            var them = fight.Them;
+            var random = fight.Random;
             var leader = ours.Where(body => !body.Out).OrderByDescending(body => body.Tactics).FirstOrDefault();
             var partyFirst = true;
             if (leader != null)
             {
+                var bonus = 0;
+                if (fight.Pressing && fight.Use(leader, "commander-6"))
+                {
+                    bonus += 20; // 《택티컬 센스》
+                }
+
+                if (fight.Pressing && leader.UsesAwareness && fight.Use(leader, "assault-6"))
+                {
+                    bonus += 20; // 《스페이스 퍼셉션》 on the 〈상황파악〉 that 《컴뱃 센스》 rolls
+                }
+
                 for (var attempt = 0; attempt < 5; attempt++)
                 {
-                    var a = DualRoll.Roll(leader.Tactics, leader.TacticsLevel, random);
-                    var b = DualRoll.Roll(them.Tactics, them.TacticsLevel, random);
-                    if (a.Achievement != b.Achievement)
+                    var ourRoll = DualRoll.Roll(leader.Tactics + bonus, leader.TacticsLevel, random).Achievement;
+                    var theirRoll = DualRoll.Roll(them.Tactics, them.TacticsLevel, random).Achievement;
+                    if (ourRoll < theirRoll && ourRoll + 7 >= theirRoll && fight.Pressing && fight.Use(leader, "commander-1"))
                     {
-                        partyFirst = a.Achievement > b.Achievement;
+                        ourRoll += 7; // 《아웃 제너럴》
+                    }
+
+                    if (ourRoll != theirRoll)
+                    {
+                        partyFirst = ourRoll > theirRoll;
                         break;
                     }
                 }
             }
 
             var party = ours.OrderByDescending(body => body.Tactics).ToList();
-            var order = partyFirst ? party.Concat(new[] { them }) : new[] { them }.Concat(party);
+            IEnumerable<Combatant> order = partyFirst ? party.Concat(new[] { them }) : new[] { them }.Concat(party);
+            if (!partyFirst && fight.Pressing)
+            {
+                // 《퀵 드로우》 (shoot) or 《거합술》 (strike, point blank): act before the enemy anyway.
+                var quick = party.FirstOrDefault(body => body.CanAct && body.Weapon != null && fight.Use(body, "assault-2"))
+                    ?? party.FirstOrDefault(body => body.CanAct && body.Weapon == null && band == 0
+                        && fight.Use(body, "grappler-2"));
+                if (quick != null)
+                {
+                    order = new[] { quick, them }.Concat(party.Where(body => body != quick));
+                }
+            }
+
             return order.OrderBy(body => body.Unstable ? 1 : 0).ToList();
         }
 
@@ -547,12 +693,11 @@ namespace Safehouse.Core
             return open.Count == 0 ? null : random.Choice(open);
         }
 
-        private static void Attack(Combatant actor, Combatant target, int band, GundogFightNumbers rules,
-            PythonRandom random)
+        private static void Attack(Fight fight, Combatant actor, Combatant target, int band)
         {
             if (actor.Weapon == null)
             {
-                Strike(actor, target, band, rules, random);
+                Strike(fight, actor, target, band);
                 return;
             }
 
@@ -562,30 +707,35 @@ namespace Safehouse.Core
                 return;
             }
 
+            var rules = fight.Rules;
+            var random = fight.Random;
             var mode = rules.FireModes[actor.Weapon.Mode];
             var hits = 0;
             var crits = 0;
             var penetrated = false;
+            var penetration = actor.Cartridge.Penetration + actor.Level;
             foreach (var shot in mode.Shots)
             {
-                var roll = DualRoll.Roll(actor.Rate + range.Value + shot - actor.ConditionMinus, actor.Level, random);
-                if (roll.Fumble)
+                var rate = actor.Rate + range.Value + shot - actor.EffectiveMinus + actor.RoundBonus - target.IncomingMinus;
+                var check = Adjust(fight, actor, target, Check.Of(DualRoll.Roll(rate, actor.Level, random)), rate,
+                    actor.Level, penetration, shooting: true);
+                if (check.Fumble)
                 {
                     break;
                 }
 
-                if (!roll.Success)
+                if (!check.Success)
                 {
                     continue;
                 }
 
                 hits++;
-                if (roll.Critical)
+                if (check.Critical)
                 {
                     crits++;
                     penetrated = true;
                 }
-                else if (actor.Cartridge.Penetration + actor.Level + roll.Achievement >= target.Armor.ArmorValue)
+                else if (penetration + check.Achievement >= target.Armor.ArmorValue)
                 {
                     penetrated = true;
                 }
@@ -596,47 +746,134 @@ namespace Safehouse.Core
                 return;
             }
 
-            var damage = (penetrated ? actor.Cartridge.Penetrating : actor.Cartridge.NonPenetrating).Roll(random)
-                + (mode.HitBonus.TryGetValue(hits, out var bonus) ? bonus.Roll(random) : 0);
+            // 《나인 라이브스》: the target takes the non-penetrating dice instead.
+            var dice = penetrated && !(target.IsParty && fight.Pressing && fight.Use(target, "assault-7"))
+                ? actor.Cartridge.Penetrating
+                : actor.Cartridge.NonPenetrating;
+            var damage = dice.Roll(random) + (mode.HitBonus.TryGetValue(hits, out var bonus) ? bonus.Roll(random) : 0);
             for (var i = 0; i < crits; i++)
             {
                 damage += rules.CriticalBonus.Roll(random);
             }
 
-            Land(target, damage, penetrated, mode.PenaltyRoll, 0, rules.ShootingPenalty, rules, random);
+            damage += Masters(actor, random);
+            var protection = target.Armor.Protection;
+            if (protection > 0 && actor.IsParty && actor.IsRifle && fight.Pressing && fight.Use(actor, "sniper-5"))
+            {
+                protection = 0; // 《핀홀 샷》
+            }
+
+            Land(fight, actor, target, damage, protection, penetrated, mode.PenaltyRoll, 0, rules.ShootingPenalty);
         }
 
         /// <summary>A bare-handed 〈격투〉 strike: point blank only, damage by the 〈격투〉 rate (book p.156).</summary>
-        private static void Strike(Combatant actor, Combatant target, int band, GundogFightNumbers rules,
-            PythonRandom random)
+        private static void Strike(Fight fight, Combatant actor, Combatant target, int band)
         {
             if (band != 0)
             {
                 return;
             }
 
-            var roll = DualRoll.Roll(actor.StrikeRate - actor.ConditionMinus, actor.StrikeLevel, random);
-            if (!roll.Success)
+            var rules = fight.Rules;
+            var rate = actor.StrikeRate - actor.EffectiveMinus + actor.RoundBonus - target.IncomingMinus;
+            var check = Adjust(fight, actor, target, Check.Of(DualRoll.Roll(rate, actor.StrikeLevel, fight.Random)), rate,
+                actor.StrikeLevel, actor.StrikeLevel, shooting: false);
+            if (!check.Success)
             {
                 return;
             }
 
             var tier = rules.Unarmed.FirstOrDefault(row => actor.StrikeRate < row.BelowRate) ?? rules.Unarmed.Last();
-            var penetrated = roll.Critical || actor.StrikeLevel + roll.Achievement >= target.Armor.ArmorValue;
-            var damage = (penetrated ? tier.Penetrating : tier.NonPenetrating).Roll(random) + actor.StrikeLevel;
-            if (roll.Critical)
+            var penetrated = check.Critical || actor.StrikeLevel + check.Achievement >= target.Armor.ArmorValue;
+            var damage = (penetrated ? tier.Penetrating : tier.NonPenetrating).Roll(fight.Random) + actor.StrikeLevel;
+            if (check.Critical)
             {
-                damage += rules.CriticalBonus.Roll(random);
+                damage += rules.CriticalBonus.Roll(fight.Random);
             }
 
-            Land(target, damage, penetrated, 0, tier.Shock, rules.MeleePenalty, rules, random);
+            damage += Masters(actor, fight.Random);
+            Land(fight, actor, target, damage, target.Armor.Protection, penetrated, 0, tier.Shock, rules.MeleePenalty);
+        }
+
+        /// <summary>
+        /// Arts that change a roll once it is made. For the party: 《프론트 액션》 turns a fumble into a plain failure,
+        /// 《페이버릿 웨폰》 / 《펩 토크》 reroll a failure, 《페이틀 샷》 / 《원 샷 원 킬》 / 《피니시 블로우》 add 7
+        /// (20+ is a critical) and 《커스터마이즈》 adds 3 when that makes the shot penetrate. Against the party:
+        /// 《카운터 플롯》 rerolls an enemy success and 《앤티도트》 takes 3 off when that stops penetration.
+        /// </summary>
+        private static Check Adjust(Fight fight, Combatant actor, Combatant target, Check check, int rate, int level,
+            int penetration, bool shooting)
+        {
+            if (!fight.Pressing)
+            {
+                return check;
+            }
+
+            var needed = target.Armor.ArmorValue - penetration;
+            if (actor.IsParty)
+            {
+                if (check.Fumble && fight.UseAny("commander-7"))
+                {
+                    check = Check.Failure;
+                }
+
+                if (!check.Success && !check.Fumble
+                    && (fight.Use(actor, "common-9", choice => actor.Wields(choice)) || fight.UseAny("commander-8")))
+                {
+                    check = Check.Of(DualRoll.Roll(rate, level, fight.Random));
+                }
+
+                if (check.Success && !check.Critical)
+                {
+                    var helps = check.Achievement + 7 >= 20 || (check.Achievement < needed && check.Achievement + 7 >= needed);
+                    if (helps && (shooting
+                            ? fight.Use(actor, "assault-8") || fight.Use(actor, "sniper-8")
+                            : fight.Use(actor, "grappler-5")))
+                    {
+                        check = check.Plus(7, criticalAt20: true);
+                    }
+
+                    if (!check.Critical && check.Achievement < needed && check.Achievement + 3 >= needed
+                        && fight.UseAny("mechanic-2"))
+                    {
+                        check = check.Plus(3, criticalAt20: false);
+                    }
+                }
+
+                return check;
+            }
+
+            if (check.Success && !check.Critical && fight.UseAny("medic-3"))
+            {
+                check = Check.Of(DualRoll.Roll(rate, level, fight.Random));
+            }
+
+            if (check.Success && !check.Critical && check.Achievement >= needed && check.Achievement - 3 < needed
+                && fight.UseAny("mechanic-1"))
+            {
+                check = check.Plus(-3, criticalAt20: false);
+            }
+
+            return check;
+        }
+
+        /// <summary>《마스터즈》 (always on): +1D6 with the weapon class it names, or bare hands for "unarmed".</summary>
+        private static int Masters(Combatant actor, PythonRandom random)
+        {
+            var bonus = 0;
+            foreach (var pick in actor.Picks.Where(pick => pick.ArtId == "grappler-8" && actor.Wields(pick.Choice)))
+            {
+                bonus += new GundogDice(1, 0).Roll(random);
+            }
+
+            return bonus;
         }
 
         /// <summary>Protection comes off, the rest comes off 내구력, and 10+ rolls the damage-penalty table.</summary>
-        private static void Land(Combatant target, int rolled, bool penetrated, int penaltyRoll, int shock,
-            IReadOnlyDictionary<int, GundogPenalty> table, GundogFightNumbers rules, PythonRandom random)
+        private static void Land(Fight fight, Combatant actor, Combatant target, int rolled, int protection,
+            bool penetrated, int penaltyRoll, int shock, IReadOnlyDictionary<int, GundogPenalty> table)
         {
-            var damage = rolled - target.Armor.Protection;
+            var damage = rolled - protection;
             if (damage <= 0)
             {
                 return;
@@ -649,8 +886,13 @@ namespace Safehouse.Core
                 return;
             }
 
-            var roll = DualRoll.TwoD9(random) + (penetrated ? 0 : rules.NonPenetratingRoll) + penaltyRoll;
-            ApplyPenalty(target, roll, table, random);
+            var roll = DualRoll.TwoD9(fight.Random) + (penetrated ? 0 : fight.Rules.NonPenetratingRoll) + penaltyRoll;
+            if (actor.IsParty && actor.IsRifle && fight.Pressing && fight.Use(actor, "sniper-2"))
+            {
+                roll -= 5; // 《시리어스 운즈》
+            }
+
+            ApplyPenalty(target, roll, table, fight.Random);
         }
 
         private static void ApplyPenalty(Combatant target, int roll, IReadOnlyDictionary<int, GundogPenalty> table,
@@ -715,9 +957,12 @@ namespace Safehouse.Core
 
         // ---- after the fight ----
 
-        private static (List<Fighter> Party, EncounterResult Result) Finish(IReadOnlyList<Fighter> party,
-            List<Combatant> ours, Enemy enemy, bool won, int seconds, PythonRandom random)
+        private static (List<Fighter> Party, EncounterResult Result) Finish(IReadOnlyList<Fighter> party, Fight fight,
+            Enemy enemy, int seconds)
         {
+            var ours = fight.Ours;
+            var won = fight.Them.Out;
+
             // Someone knocked out with 내구력 left comes round once it is over (book: a 〈강인함〉 check every 30 min).
             foreach (var body in ours.Where(body => !body.Dead && body.Durability >= 1))
             {
@@ -725,7 +970,7 @@ namespace Safehouse.Core
                 body.Dazed = false;
             }
 
-            var healed = FirstAid(ours, random);
+            var healed = FirstAid(fight);
             var damage = new Dictionary<string, int>();
             var downed = new List<string>();
             var hitPart = new Dictionary<string, string>();
@@ -758,7 +1003,7 @@ namespace Safehouse.Core
                 var gained = BleedCondition(body, conditions);
                 var healPool = Math.Max(0, fighter.HealPool - body.PoolUsed);
                 var treated = CombatRules.Treat(CombatRules.WithParts(fighter, parts, conditions, healPool));
-                var after = treated.Fighter;
+                var after = treated.Fighter.WithArtsUsed(body.Used);
                 updated[fighter.CharacterId] = after;
 
                 healed.TryGetValue(body, out var back);
@@ -791,7 +1036,7 @@ namespace Safehouse.Core
             }
 
             var result = new EncounterResult(enemy.Name, won, Math.Max(1, seconds), damage, downed.ToArray(), healedHp,
-                hitPart, newConditions, treatedConditions, enemy.EnemyId);
+                hitPart, newConditions, treatedConditions, enemy.EnemyId, fight.Notes.Distinct().ToArray());
             return (party.Select(fighter => updated.TryGetValue(fighter.CharacterId, out var next) ? next : fighter).ToList(),
                 result);
         }
@@ -799,41 +1044,70 @@ namespace Safehouse.Core
         /// <summary>
         /// After the fight, once per patient: the best 〈의료〉 among those carrying meds treats each wounded member
         /// (critical 2D6 + LV, success 1D6 + LV, fumble −1D6), spending that healer's meds. Returns health restored.
+        /// With someone at half 내구력 or less, a medic plays 《퍼스트 에이드》 (every patient treated twice),
+        /// 《메디컬 사이언스》 (〈의료〉 +20%) and 《아스클레피오스》 (+7, 20+ is a critical).
         /// </summary>
-        private static Dictionary<Combatant, int> FirstAid(List<Combatant> ours, PythonRandom random)
+        private static Dictionary<Combatant, int> FirstAid(Fight fight)
         {
+            var ours = fight.Ours;
+            var random = fight.Random;
             var restored = new Dictionary<Combatant, int>();
-            foreach (var patient in ours.Where(body => !body.Dead && body.Durability < body.MaxDurability))
+            var serious = ours.Any(body => !body.Dead && body.Durability * 2 <= body.MaxDurability);
+            var passes = 1;
+            if (serious)
             {
-                var healer = ours.Where(body => !body.Out && body.Fighter.HealPool - body.PoolUsed > 0)
-                    .OrderByDescending(body => body.Medicine).FirstOrDefault();
-                if (healer == null)
+                var medics = ours.Where(body => !body.Out && body.Fighter.HealPool - body.PoolUsed > 0).ToList();
+                if (medics.Any(body => fight.Use(body, "medic-5")))
                 {
-                    break;
+                    passes = 2;
                 }
 
-                var roll = DualRoll.Roll(healer.Medicine, healer.MedicineLevel, random);
-                if (roll.Fumble)
+                foreach (var body in medics.Where(body => fight.Use(body, "medic-7")).ToList())
                 {
-                    patient.Durability -= new GundogDice(1, 0).Roll(random);
-                    continue;
+                    body.AidBonus = 20;
                 }
+            }
 
-                var points = roll.Critical ? new GundogDice(2, healer.MedicineLevel).Roll(random)
-                    : roll.Success ? new GundogDice(1, healer.MedicineLevel).Roll(random)
-                    : 0;
-                points = Math.Min(points, patient.MaxDurability - patient.Durability);
-                if (points <= 0)
+            for (var pass = 0; pass < passes; pass++)
+            {
+                foreach (var patient in ours.Where(body => !body.Dead && body.Durability < body.MaxDurability))
                 {
-                    continue;
-                }
+                    var healer = ours.Where(body => !body.Out && body.Fighter.HealPool - body.PoolUsed > 0)
+                        .OrderByDescending(body => body.Medicine + body.AidBonus).FirstOrDefault();
+                    if (healer == null)
+                    {
+                        break;
+                    }
 
-                var perPoint = patient.Fighter.MaxHealth / (double)patient.MaxDurability;
-                var hp = Math.Min(healer.Fighter.HealPool - healer.PoolUsed,
-                    (int)Math.Round(points * perPoint, MidpointRounding.ToEven));
-                healer.PoolUsed += hp;
-                restored[patient] = hp;
-                patient.Durability += Math.Min(points, (int)Math.Ceiling(hp / perPoint));
+                    var check = Check.Of(DualRoll.Roll(healer.Medicine + healer.AidBonus, healer.MedicineLevel, random));
+                    if (check.Fumble)
+                    {
+                        patient.Durability -= new GundogDice(1, 0).Roll(random);
+                        continue;
+                    }
+
+                    if (serious && check.Success && !check.Critical && check.Achievement + 7 >= 20
+                        && fight.Use(healer, "medic-1"))
+                    {
+                        check = check.Plus(7, criticalAt20: true);
+                    }
+
+                    var points = check.Critical ? new GundogDice(2, healer.MedicineLevel).Roll(random)
+                        : check.Success ? new GundogDice(1, healer.MedicineLevel).Roll(random)
+                        : 0;
+                    points = Math.Min(points, patient.MaxDurability - patient.Durability);
+                    if (points <= 0)
+                    {
+                        continue;
+                    }
+
+                    var perPoint = patient.Fighter.MaxHealth / (double)patient.MaxDurability;
+                    var hp = Math.Min(healer.Fighter.HealPool - healer.PoolUsed,
+                        (int)Math.Round(points * perPoint, MidpointRounding.ToEven));
+                    healer.PoolUsed += hp;
+                    restored[patient] = (restored.TryGetValue(patient, out var before) ? before : 0) + hp;
+                    patient.Durability += Math.Min(points, (int)Math.Ceiling(hp / perPoint));
+                }
             }
 
             return restored;
@@ -896,6 +1170,79 @@ namespace Safehouse.Core
             }
         }
 
+        /// <summary>A roll as the arts may leave it: success, critical, fumble and achievement.</summary>
+        private readonly struct Check
+        {
+            private Check(bool success, bool critical, bool fumble, int achievement)
+            {
+                Success = success;
+                Critical = critical;
+                Fumble = fumble;
+                Achievement = achievement;
+            }
+
+            public bool Success { get; }
+            public bool Critical { get; }
+            public bool Fumble { get; }
+            public int Achievement { get; }
+
+            public static Check Failure => new Check(false, false, false, 0);
+
+            public static Check Of(DualRoll roll) => new Check(roll.Success, roll.Critical, roll.Fumble, roll.Achievement);
+
+            public Check Plus(int amount, bool criticalAt20)
+            {
+                var achievement = Math.Max(0, Achievement + amount);
+                return new Check(Success, Critical || (criticalAt20 && achievement >= 20), Fumble, achievement);
+            }
+        }
+
+        /// <summary>The two sides, the dice, and which arts were played.</summary>
+        private sealed class Fight
+        {
+            public Fight(GundogFightNumbers rules, PythonRandom random, List<Combatant> ours, Combatant them)
+            {
+                Rules = rules;
+                Random = random;
+                Ours = ours;
+                Them = them;
+            }
+
+            public GundogFightNumbers Rules { get; }
+            public PythonRandom Random { get; }
+            public List<Combatant> Ours { get; }
+            public Combatant Them { get; }
+            public List<string> Notes { get; } = new List<string>();
+
+            public IEnumerable<Combatant> All => Ours.Concat(new[] { Them });
+            public bool Over => Them.Out || Ours.All(body => body.Out);
+
+            /// <summary>When the one-shot arts come out: a tougher enemy than a scav, or a member at half 내구력 or less.</summary>
+            public bool Pressing =>
+                Them.NpcLevel > Rules.ScavLevel || Ours.Any(body => !body.Dead && body.Durability * 2 <= body.MaxDurability);
+
+            /// <summary>Plays the art if the member has it unused (and its choice fits); records it as used this mission.</summary>
+            public bool Use(Combatant body, string artId, Func<string, bool> choice = null)
+            {
+                var pick = body.Ready(artId, choice);
+                if (pick == null)
+                {
+                    return false;
+                }
+
+                body.Used.Add(pick.Key);
+                Notes.Add($"{body.Fighter.Name} 《{Gundog.FindArt(artId).Name}》");
+                return true;
+            }
+
+            /// <summary>Plays the art from whichever member still able to has it.</summary>
+            public bool UseAny(string artId)
+            {
+                var holder = Ours.FirstOrDefault(body => !body.Out && body.Ready(artId) != null);
+                return holder != null && Use(holder, artId);
+            }
+        }
+
         /// <summary>One side of the fight as it stands round to round.</summary>
         private sealed class Combatant
         {
@@ -904,16 +1251,19 @@ namespace Safehouse.Core
             public GundogWeaponClass Weapon;
             public GundogCartridge Cartridge;
             public GundogArmor Armor;
+            public int NpcLevel;
             public int Rate;
             public int Level;
             public int StrikeRate;
             public int StrikeLevel;
             public int Tactics;
             public int TacticsLevel;
+            public bool UsesAwareness;
             public int Toughness;
             public int ToughnessLevel;
             public int Medicine;
             public int MedicineLevel;
+            public int AidBonus;
             public int MaxDurability;
             public int StartDurability;
             public int Durability;
@@ -927,6 +1277,11 @@ namespace Safehouse.Core
             public bool Dropped;
             public bool LethalPassed;
             public int PoolUsed;
+            public int RoundBonus;
+            public int IncomingMinus;
+            public bool IgnoreConditions;
+            public IReadOnlyList<GundogArtPick> Picks = new GundogArtPick[0];
+            public HashSet<string> Used = new HashSet<string>();
             public readonly List<GundogDice> Bleeds = new List<GundogDice>();
 
             public bool Out => Dead || Unconscious;
@@ -934,6 +1289,32 @@ namespace Safehouse.Core
 
             /// <summary>Only the largest condition minus applies.</summary>
             public int ConditionMinus => Math.Max(LightWound, Math.Max(SeriousWound, Shock));
+
+            public int EffectiveMinus => IgnoreConditions ? 0 : ConditionMinus;
+
+            /// <summary>〈라이플〉 or 〈저격〉: what 《샤프 슈터》, 《핀홀 샷》 and 《시리어스 운즈》 need.</summary>
+            public bool IsRifle => Weapon != null && (Weapon.Skill == "rifle" || Weapon.Skill == "sniping");
+
+            public void StartRound()
+            {
+                RoundBonus = 0;
+                IncomingMinus = 0;
+                IgnoreConditions = false;
+            }
+
+            /// <summary>An unused pick of the art (whose choice fits, if a test is given), or null.</summary>
+            public GundogArtPick Ready(string artId, Func<string, bool> choice = null) =>
+                Picks.FirstOrDefault(pick => pick.ArtId == artId && !Used.Contains(pick.Key)
+                    && (choice == null || choice(pick.Choice)));
+
+            /// <summary>Whether a weapon art's choice names what this member fights with: the weapon class or item id, or "unarmed".</summary>
+            public bool Wields(string choice)
+            {
+                var weapon = Fighter?.Weapon;
+                return Weapon == null
+                    ? choice == Gundog.UnarmedChoice
+                    : weapon != null && (choice == weapon.WeaponClass || choice == weapon.ItemId);
+            }
 
             public static Combatant ForFighter(Fighter fighter, GundogFightNumbers rules)
             {
@@ -951,9 +1332,9 @@ namespace Safehouse.Core
                 if (sheet != null && sheet.HasClass)
                 {
                     var skill = body.Weapon?.Skill ?? "martial_arts";
-                    body.Rate = sheet.SkillValue(skill) - body.Armor.ShootingPenalty;
+                    body.Rate = sheet.SkillValue(skill) - body.Armor.ShootingPenalty - fighter.CarryPenalty;
                     body.Level = sheet.SkillLevels[skill];
-                    body.StrikeRate = sheet.SkillValue("martial_arts") - body.Armor.MeleePenalty;
+                    body.StrikeRate = sheet.SkillValue("martial_arts") - body.Armor.MeleePenalty - fighter.CarryPenalty;
                     body.StrikeLevel = sheet.SkillLevels["martial_arts"];
                     body.Tactics = sheet.SkillValue("tactics");
                     body.TacticsLevel = sheet.SkillLevels["tactics"];
@@ -962,6 +1343,16 @@ namespace Safehouse.Core
                     body.Medicine = sheet.SkillValue("medicine");
                     body.MedicineLevel = sheet.SkillLevels["medicine"];
                     body.MaxDurability = Math.Max(1, sheet.Durability);
+                    body.Picks = sheet.Arts;
+                    body.Used = new HashSet<string>(fighter.ArtsUsed);
+
+                    // 《컴뱃 센스》 (always on): the tactics check is rolled on 〈상황파악〉 when that is better.
+                    if (sheet.Arts.Any(pick => pick.ArtId == "assault-3") && sheet.SkillValue("awareness") > body.Tactics)
+                    {
+                        body.Tactics = sheet.SkillValue("awareness");
+                        body.TacticsLevel = sheet.SkillLevels["awareness"];
+                        body.UsesAwareness = true;
+                    }
                 }
                 else
                 {
@@ -992,8 +1383,9 @@ namespace Safehouse.Core
                     Weapon = rules.WeaponClasses[weapon.WeaponClass],
                     Cartridge = rules.Cartridge(weapon.Caliber),
                     MaxDurability = rules.DurabilityFor(enemy.Health),
+                    NpcLevel = rules.EnemyLevel(enemy),
                 };
-                FromNpc(body, rules.NpcLevels[rules.EnemyLevel(enemy)]);
+                FromNpc(body, rules.NpcLevels[body.NpcLevel]);
                 body.Rate -= body.Armor.ShootingPenalty;
                 body.StartDurability = body.MaxDurability;
                 body.Durability = body.MaxDurability;

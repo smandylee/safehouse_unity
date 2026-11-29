@@ -55,6 +55,8 @@ namespace Safehouse.Data
                 ["location_id"] = expedition.LocationId == null ? JValue.CreateNull() : new JValue(expedition.LocationId),
                 ["node_visits"] = expedition.NodesVisited,
                 ["kills"] = KillsJson(expedition.Kills),
+                ["arts_used"] = new JObject(expedition.ArtsUsed.Select(pair =>
+                    new JProperty(pair.Key, new JArray(pair.Value)))),
             };
         }
 
@@ -109,7 +111,7 @@ namespace Safehouse.Data
                 raw["log"].Select(token => token.Value<string>()).ToList(),
                 new RngState(rng[0].Value<int>(), words, sequence[PythonRandom.StateLength].Value<int>(),
                     rng[2].Type == JTokenType.Null ? (double?)null : rng[2].Value<double>()),
-                resumedMode, route, locationId, nodesVisited, ReadKills(raw["kills"]));
+                resumedMode, route, locationId, nodesVisited, ReadKills(raw["kills"]), ReadArtsUsed(raw["arts_used"]));
         }
 
         private static JObject KillsJson(IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> kills)
@@ -145,6 +147,23 @@ namespace Safehouse.Data
             }
 
             return kills;
+        }
+
+        /// <summary>Schema &lt; 6 files predate arts: nothing has been played yet this trip.</summary>
+        private static Dictionary<string, IReadOnlyList<string>> ReadArtsUsed(JToken token)
+        {
+            var used = new Dictionary<string, IReadOnlyList<string>>();
+            if (token == null || token.Type == JTokenType.Null)
+            {
+                return used;
+            }
+
+            foreach (var property in ((JObject)token).Properties())
+            {
+                used[property.Name] = property.Value.Select(entry => entry.Value<string>()).ToList();
+            }
+
+            return used;
         }
 
         private static JToken Gauss(double? value) =>

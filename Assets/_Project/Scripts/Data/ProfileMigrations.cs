@@ -44,7 +44,7 @@ namespace Safehouse.Data
             new Dictionary<int, Func<JObject, JObject>>
             {
                 [1] = V1ToV2, [2] = V2ToV3, [3] = V3ToV4, [4] = V4ToV5, [5] = V5ToV6, [6] = V6ToV7, [7] = V7ToV8,
-                [8] = V8ToV9, [9] = V9ToV10, [10] = V10ToV11, [11] = V11ToV12,
+                [8] = V8ToV9, [9] = V9ToV10, [10] = V10ToV11, [11] = V11ToV12, [12] = V12ToV13,
             };
 
         /// <summary>
@@ -287,6 +287,22 @@ namespace Safehouse.Data
             }
 
             sheet["arts"] = kept;
+            return raw;
+        }
+
+        private static JObject V12ToV13(JObject raw)
+        {
+            // Rulebook growth and acquisition: the sheet keeps unspent XP and how many arts were learned with
+            // it, and each trader state records the 〈조달〉 checks made on its offers.
+            raw["schema_version"] = 13;
+            var sheet = (JObject)raw["gundog"];
+            sheet["experience"] = 0;
+            sheet["extra_arts"] = 0;
+            foreach (var state in ((JArray)raw["traders"]).OfType<JObject>())
+            {
+                state["acquisitions"] = new JArray();
+            }
+
             return raw;
         }
 

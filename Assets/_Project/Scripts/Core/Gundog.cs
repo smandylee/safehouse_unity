@@ -20,6 +20,8 @@ namespace Safehouse.Core
         public const int CareerLines = 5;
         public const int MaxLineLength = 40;
         public const int MaxReward = 999;
+        public const int MaxExperience = 9999;
+        public const int MaxExtraArts = 74;
 
         /// <summary>Arts taken at creation: up to 3 from the main class, 2 from the sub class; common arts fill either.</summary>
         public const int CreationArts = 5;
@@ -47,6 +49,24 @@ namespace Safehouse.Core
         public const string ApprenticeArt = "common-2";
         public const string ToughnessArt = "common-7";
         public const string AthleticsSkill = "athletics";
+
+        /// <summary>The weapon a weapon art (《마스터즈》, 《페이버릿 웨폰》) names when it is bare hands.</summary>
+        public const string UnarmedChoice = "unarmed";
+
+        /// <summary>
+        /// What a weapon art can name: one of the Tarkov weapon classes the rulebook fight knows, or bare hands.
+        /// (Older sheets may hold free text from before; it simply never matches.)
+        /// </summary>
+        public static readonly IReadOnlyList<(string Id, string Name)> WeaponChoices = new[]
+        {
+            ("pistol", "권총"), ("smg", "기관단총"), ("assault-rifle", "돌격소총"), ("carbine", "카빈"),
+            ("shotgun", "산탄총"), ("marksman", "지정사수소총"), ("bolt-action", "볼트액션 소총"),
+            ("machine-gun", "기관총"), ("special", "특수화기"), (UnarmedChoice, "맨손(격투)"),
+        };
+
+        /// <summary>A weapon choice as the player reads it.</summary>
+        public static string WeaponChoiceName(string choice) =>
+            WeaponChoices.FirstOrDefault(entry => entry.Id == choice).Name ?? choice;
 
         public static readonly IReadOnlyList<GundogStat> Abilities = new[]
         {
@@ -342,6 +362,9 @@ namespace Safehouse.Core
         public string ArtId { get; }
         public string Choice { get; }
 
+        /// <summary>"art" or "art:choice" - how a pick is recorded as used on an expedition.</summary>
+        public string Key => Choice.Length == 0 ? ArtId : ArtId + ":" + Choice;
+
         public override bool Equals(object obj) =>
             obj is GundogArtPick other && other.ArtId == ArtId && other.Choice == Choice;
 
@@ -385,8 +408,10 @@ namespace Safehouse.Core
         public GundogSheet(IReadOnlyDictionary<string, int> abilities, string mainClass, string subClass,
             IEnumerable<GundogArtPick> arts, IReadOnlyDictionary<string, int> skillLevels,
             IReadOnlyList<string> career, int rewardPoints, string rank, string language, string occupation,
-            string era)
+            string era, int experience = 0, int extraArts = 0)
         {
+            Experience = Validate.Integer(experience, "Experience", 0, Gundog.MaxExperience);
+            ExtraArts = Validate.Integer(extraArts, "Arts learned with experience", 0, Gundog.MaxExtraArts);
             Abilities = CheckAbilities(abilities);
             MainClass = mainClass ?? "";
             SubClass = subClass ?? "";
@@ -432,7 +457,23 @@ namespace Safehouse.Core
         public string Occupation { get; }
         public string Era { get; }
 
+        /// <summary>Unspent XP (rulebook p192). Earned on expeditions, spent through <see cref="GundogGrowth"/>.</summary>
+        public int Experience { get; }
+
+        /// <summary>Arts bought with XP: each one allows one art past the 3 + 2 taken at creation, from any class or common.</summary>
+        public int ExtraArts { get; }
+
+        /// <summary>How many arts the sheet may hold: the 5 from creation plus those bought with XP.</summary>
+        public int ArtLimit => Gundog.CreationArts + ExtraArts;
+
         public bool HasClass => MainClass.Length > 0;
+
+        /// <summary>A copy with some parts replaced; anything left out is kept. Validated like a new sheet.</summary>
+        public GundogSheet With(IReadOnlyDictionary<string, int> abilities = null,
+            IReadOnlyDictionary<string, int> skillLevels = null, IEnumerable<GundogArtPick> arts = null,
+            int? experience = null, int? extraArts = null) =>
+            new GundogSheet(abilities ?? Abilities, MainClass, SubClass, arts ?? Arts, skillLevels ?? SkillLevels,
+                Career, RewardPoints, Rank, Language, Occupation, Era, experience ?? Experience, extraArts ?? ExtraArts);
 
         public static GundogSheet Blank { get; } = new GundogSheet(
             Gundog.Abilities.ToDictionary(stat => stat.StatId, stat => Gundog.AbilityDefault),
@@ -549,16 +590,23 @@ namespace Safehouse.Core
                 }
             }
 
-            if (chosen.Count > Gundog.CreationArts)
+            if (chosen.Count > ArtLimit)
             {
-                throw new ValidationException($"A new character takes at most {Gundog.CreationArts} arts.");
+                throw new ValidationException(ExtraArts == 0
+                    ? $"A new character takes at most {Gundog.CreationArts} arts."
+                    : $"At most {ArtLimit} arts: {Gundog.CreationArts} from creation and {ExtraArts} learned with XP.");
             }
 
+            // Arts past the 3 main + 2 sub split must each be paid for with an XP-learned slot.
             var slots = CountSlots(chosen);
-            if (MainClass != SubClass && (slots.Main > Gundog.CreationMainArts || slots.Sub > Gundog.CreationSubArts))
+            var overSplit = MainClass == SubClass
+                ? 0
+                : Math.Max(0, slots.Main - Gundog.CreationMainArts) + Math.Max(0, slots.Sub - Gundog.CreationSubArts);
+            if (overSplit > ExtraArts)
             {
                 throw new ValidationException(
-                    $"Take at most {Gundog.CreationMainArts} main-class arts and {Gundog.CreationSubArts} sub-class arts.");
+                    $"Take at most {Gundog.CreationMainArts} main-class arts and {Gundog.CreationSubArts} sub-class arts" +
+                    (ExtraArts > 0 ? $", plus {ExtraArts} learned with XP." : "."));
             }
 
             return chosen;

@@ -134,7 +134,17 @@ namespace Safehouse.UI
             _fieldCategory.RegisterValueChangedCallback(_ => ApplyFilter());
             _buyButton.clicked += () =>
             {
-                if (_selectedOffer != null)
+                if (_selectedOffer == null)
+                {
+                    return;
+                }
+
+                if (Profile != null && GundogAcquisition.Status(Profile, _trader, _selectedOffer, Clock())
+                    == AcquisitionStatus.Needed)
+                {
+                    TryAcquire(_selectedOffer.OfferId);
+                }
+                else
                 {
                     TryBuy(_selectedOffer.OfferId);
                 }
@@ -347,7 +357,9 @@ namespace Safehouse.UI
             card.AddToClassList("offer-card");
             card.EnableInClassList("offer-card-selected", _selectedOffer != null && _selectedOffer.OfferId == offer.OfferId);
 
-            var ll = new Label("LL" + offer.LoyaltyLevel) { pickingMode = PickingMode.Ignore };
+            var value = GundogAcquisition.Value(offer);
+            var ll = new Label("LL" + offer.LoyaltyLevel + (value > GundogAcquisition.FreeLimit ? " · 입" + value : ""))
+                { pickingMode = PickingMode.Ignore };
             ll.AddToClassList("offer-card-ll");
             card.Add(ll);
 
@@ -423,11 +435,78 @@ namespace Safehouse.UI
             _labelOfferSub.text = $"{item.Category} · {item.Weight:0.##} kg · {item.Width}×{item.Height} cells"
                 + (string.IsNullOrEmpty(item.Description) ? "" : "\n" + item.Description);
 
+            var acquisition = Profile == null
+                ? AcquisitionStatus.Free
+                : GundogAcquisition.Status(Profile, _trader, _selectedOffer, Clock());
+            if (acquisition == AcquisitionStatus.Needed)
+            {
+                // The BUY button rolls the 〈조달〉 check instead; loyalty still has to allow the offer.
+                var loyal = TradingRules.LoyaltyLevel(_trader, TradingRules.StateOf(Profile, _trader.TraderId))
+                    >= _selectedOffer.LoyaltyLevel;
+                var sheet = Profile.Gundog;
+                _labelOfferProblem.text = loyal
+                    ? $"입수치 {GundogAcquisition.Value(_selectedOffer)}: 〈조달〉 {GundogAcquisition.Rate(sheet)}% " +
+                      $"(LV {sheet.SkillLevels[GundogAcquisition.Skill]}), 달성치가 입수치 이상이면 이 상품을 계속 살 수 있습니다."
+                    : $"{_trader.Name} sells this from loyalty level {_selectedOffer.LoyaltyLevel}.";
+                _buyButton.text = "〈조달〉 CHECK";
+                _buyButton.SetEnabled(loyal);
+                return;
+            }
+
+            _buyButton.text = BuyText;
             var problem = Profile == null
                 ? "Open a character on the GEAR screen first."
                 : TradingRules.BuyError(Profile, _trader, _selectedOffer.OfferId, Clock(), _catalog);
-            _labelOfferProblem.text = problem ?? "";
+            _labelOfferProblem.text = (problem ?? "") + (acquisition == AcquisitionStatus.Secured
+                ? (problem == null ? "" : "\n") + $"입수치 {GundogAcquisition.Value(_selectedOffer)}: 〈조달〉로 확보한 거래선."
+                : "");
             _buyButton.SetEnabled(problem == null);
+        }
+
+        private const string BuyText = "BUY";
+
+        /// <summary>
+        /// Rolls the open character's 〈조달〉 for an offer whose 입수치 is over 10. Returns why it could not roll,
+        /// or null (a failed check is still a roll: it is saved and locks the offer until it restocks).
+        /// </summary>
+        public string TryAcquire(string offerId)
+        {
+            if (Session == null)
+            {
+                return Fail("Open a character on the GEAR screen first.");
+            }
+
+            (Profile Profile, DualRoll Roll, bool Secured) result;
+            try
+            {
+                var offer = _trader.GetOffer(offerId);
+                if (TradingRules.LoyaltyLevel(_trader, TradingRules.StateOf(Session.Profile, _trader.TraderId))
+                    < offer.LoyaltyLevel)
+                {
+                    return Fail($"{_trader.Name} sells this from loyalty level {offer.LoyaltyLevel}.");
+                }
+
+                var seed = (int)(DateTime.UtcNow.Ticks & 0x7fffffff);
+                result = GundogAcquisition.Attempt(Session.Profile, _trader, offerId, Clock(), PythonRandom.Seed(seed));
+            }
+            catch (ValidationException error)
+            {
+                return Fail(error.Message);
+            }
+
+            var saveError = Commit(result.Profile);
+            if (saveError != null)
+            {
+                return saveError;
+            }
+
+            var roll = result.Roll;
+            var name = _catalog[_trader.GetOffer(offerId).ItemId].Name;
+            Refresh();
+            SelectOffer(offerId);
+            SetStatus($"〈조달〉 {roll.Percent:00} → " + (roll.Fumble ? "펌블" : roll.Success ? $"달성치 {roll.Achievement}" : "실패")
+                + (result.Secured ? $": {name} 거래선 확보" : $": {name} 확보 실패 (재입고 후 재시도)"));
+            return null;
         }
 
         /// <summary>The number of offers matching the current search and category. For tests.</summary>

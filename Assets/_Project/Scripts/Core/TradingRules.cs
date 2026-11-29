@@ -90,7 +90,7 @@ namespace Safehouse.Core
             var bought = offer.Stock - RemainingStock(offer, state, now);
             var purchases = state.Purchases.Where(p => p.OfferId != offer.OfferId).ToList();
             purchases.Add(new OfferPurchase(offer.OfferId, RestockWindow(offer, now), bought + 1));
-            return new TraderState(state.TraderId, state.Spent, state.Standing, purchases);
+            return new TraderState(state.TraderId, state.Spent, state.Standing, purchases, state.Acquisitions);
         }
 
         /// <summary>Adds to the total the character has spent with the trader (which is what unlocks loyalty levels).</summary>
@@ -102,14 +102,14 @@ namespace Safehouse.Core
             }
 
             return new TraderState(state.TraderId, Math.Min(CharacterSheet.MaxSpent, state.Spent + amount),
-                state.Standing, state.Purchases);
+                state.Standing, state.Purchases, state.Acquisitions);
         }
 
         /// <summary>A game-master adjustment of standing (quests will raise the same value in a later version).</summary>
         public static TraderState WithStanding(TraderState state, int standing)
         {
             Validate.Integer(standing, "Standing", -CharacterSheet.MaxStanding, CharacterSheet.MaxStanding);
-            return new TraderState(state.TraderId, state.Spent, standing, state.Purchases);
+            return new TraderState(state.TraderId, state.Spent, standing, state.Purchases, state.Acquisitions);
         }
 
         // ---- a character's state with a trader ----
@@ -182,6 +182,12 @@ namespace Safehouse.Core
             if (LoyaltyLevel(trader, state) < offer.LoyaltyLevel)
             {
                 throw new ValidationException($"{trader.Name} sells this from loyalty level {offer.LoyaltyLevel}.");
+            }
+
+            var acquisition = GundogAcquisition.BuyBlock(profile, trader, offer, now);
+            if (acquisition != null)
+            {
+                throw new ValidationException(acquisition);
             }
 
             if (RemainingStock(offer, state, now) == 0)

@@ -123,8 +123,11 @@ namespace Safehouse.Core
         public Fighter(string characterId, string name, IReadOnlyDictionary<string, int> bodyParts,
             IReadOnlyDictionary<string, int> maxBodyParts, IReadOnlyDictionary<string, string[]> conditions,
             WeaponStats weapon, AmmoStats ammo, IReadOnlyDictionary<string, int> armorClasses, int healPool,
-            bool stopsLightBleed, bool stopsHeavyBleed, bool treatsFracture, GundogSheet sheet = null)
+            bool stopsLightBleed, bool stopsHeavyBleed, bool treatsFracture, GundogSheet sheet = null,
+            int carryPenalty = 0, IEnumerable<string> artsUsed = null)
         {
+            CarryPenalty = Math.Max(0, carryPenalty);
+            ArtsUsed = new HashSet<string>(artsUsed ?? Enumerable.Empty<string>());
             CharacterId = characterId;
             Name = name;
             BodyParts = new Dictionary<string, int>(bodyParts);
@@ -161,13 +164,24 @@ namespace Safehouse.Core
         /// <summary>The character's Gundog sheet for a rulebook fight, or null to fight by the Python rules.</summary>
         public GundogSheet Sheet { get; }
 
+        /// <summary>〈사격계〉/〈격투계〉 minus for carrying past the CP frame (<see cref="GundogCarry"/>). Rulebook fights only.</summary>
+        public int CarryPenalty { get; }
+
+        /// <summary>Arts (<see cref="GundogArtPick.Key"/>) already played this expedition: each is once per mission.</summary>
+        public IReadOnlyCollection<string> ArtsUsed { get; }
+
         public int Health => BodyParts.Values.Sum();
         public int MaxHealth => MaxBodyParts.Values.Sum();
         public bool Standing => Health > 0 && BodyParts["head"] > 0 && BodyParts["thorax"] > 0;
         public bool Fractured => Conditions.Values.Any(list => list.Contains("fracture"));
 
         public Fighter Copy() => new Fighter(CharacterId, Name, BodyParts, MaxBodyParts, Conditions,
-            Weapon, Ammo, ArmorClasses, HealPool, StopsLightBleed, StopsHeavyBleed, TreatsFracture, Sheet);
+            Weapon, Ammo, ArmorClasses, HealPool, StopsLightBleed, StopsHeavyBleed, TreatsFracture, Sheet, CarryPenalty,
+            ArtsUsed);
+
+        public Fighter WithArtsUsed(IEnumerable<string> used) => new Fighter(CharacterId, Name, BodyParts, MaxBodyParts,
+            Conditions, Weapon, Ammo, ArmorClasses, HealPool, StopsLightBleed, StopsHeavyBleed, TreatsFracture, Sheet,
+            CarryPenalty, ArtsUsed.Concat(used ?? Enumerable.Empty<string>()));
     }
 
     public sealed class EncounterResult
@@ -175,8 +189,9 @@ namespace Safehouse.Core
         public EncounterResult(string enemy, bool won, int seconds, Dictionary<string, int> damage,
             string[] downed, Dictionary<string, int> healed, Dictionary<string, string> hitPart,
             Dictionary<string, string[]> newConditions, Dictionary<string, string[]> treatedConditions,
-            string enemyId = null)
+            string enemyId = null, string[] arts = null)
         {
+            Arts = arts ?? new string[0];
             Enemy = enemy;
             EnemyId = enemyId ?? enemy;
             Won = won;
@@ -203,6 +218,9 @@ namespace Safehouse.Core
         public Dictionary<string, string[]> NewConditions { get; }
         public Dictionary<string, string[]> TreatedConditions { get; }
 
+        /// <summary>Arts played in a rulebook fight, as "Name 《Art》". Empty under the Python rules.</summary>
+        public string[] Arts { get; }
+
         public string Summary()
         {
             var hurt = string.Join(", ", Damage.Where(pair => pair.Value > 0)
@@ -216,7 +234,8 @@ namespace Safehouse.Core
             var notes = NewConditions.Where(pair => pair.Value.Length > 0)
                 .Select(pair => $"{pair.Key} {string.Join(", ", pair.Value)}").ToList();
             var note = notes.Count > 0 ? "; " + string.Join(", ", notes) : "";
-            return $"{Enemy} {ending} in {Seconds}s ({hurt}{note})";
+            var arts = Arts.Length > 0 ? "; arts: " + string.Join(", ", Arts) : "";
+            return $"{Enemy} {ending} in {Seconds}s ({hurt}{note}{arts})";
         }
     }
 
@@ -553,7 +572,8 @@ namespace Safehouse.Core
             IReadOnlyDictionary<string, string[]> conditions, int healPool) =>
             new Fighter(fighter.CharacterId, fighter.Name, bodyParts, fighter.MaxBodyParts, conditions,
                 fighter.Weapon, fighter.Ammo, fighter.ArmorClasses, healPool,
-                fighter.StopsLightBleed, fighter.StopsHeavyBleed, fighter.TreatsFracture, fighter.Sheet);
+                fighter.StopsLightBleed, fighter.StopsHeavyBleed, fighter.TreatsFracture, fighter.Sheet,
+                fighter.CarryPenalty, fighter.ArtsUsed);
 
         private static Dictionary<string, string[]> CopyConditions(Dictionary<string, string[]> conditions)
         {

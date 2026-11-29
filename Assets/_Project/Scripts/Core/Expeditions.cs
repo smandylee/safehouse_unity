@@ -47,7 +47,7 @@ namespace Safehouse.Core
 
     public sealed class Expedition
     {
-        public const int SchemaVersion = 5;
+        public const int SchemaVersion = 6;
         public const int MaxParty = 3;
         public const int MaxLogEntries = 200;
         public const int MaxLootPerCharacter = 2000;
@@ -56,7 +56,8 @@ namespace Safehouse.Core
             long startedAt, string zoneId, long zoneStartedAt, string status, string outcome,
             IReadOnlyDictionary<string, IReadOnlyList<string>> loot, IReadOnlyList<string> discarded,
             IReadOnlyList<string> log, RngState rngState, string mode, Route route, string locationId = null,
-            int nodesVisited = 0, IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> kills = null)
+            int nodesVisited = 0, IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> kills = null,
+            IReadOnlyDictionary<string, IReadOnlyList<string>> artsUsed = null)
         {
             ExpeditionId = Validate.Identifier(expeditionId, "expedition_id", instance: true);
             MapId = Validate.Identifier(mapId, "map_id");
@@ -127,6 +128,18 @@ namespace Safehouse.Core
             }
 
             Kills = killTable;
+            var arts = new Dictionary<string, IReadOnlyList<string>>();
+            foreach (var pair in artsUsed ?? new Dictionary<string, IReadOnlyList<string>>())
+            {
+                if (!Party.Contains(pair.Key))
+                {
+                    throw new ValidationException($"Arts used lists {pair.Key}, who is not in this expedition's party.");
+                }
+
+                arts[pair.Key] = pair.Value.Distinct().OrderBy(key => key, StringComparer.Ordinal).ToList();
+            }
+
+            ArtsUsed = arts;
         }
 
         public string ExpeditionId { get; }
@@ -169,11 +182,18 @@ namespace Safehouse.Core
         /// </summary>
         public IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Kills { get; }
 
+        /// <summary>
+        /// Gundog arts each member has played this trip (schema 6), as <see cref="GundogArtPick.Key"/>s: every art is
+        /// once per mission, so these stay spent until the expedition ends.
+        /// </summary>
+        public IReadOnlyDictionary<string, IReadOnlyList<string>> ArtsUsed { get; }
+
         public Expedition With(string zoneId = null, long? zoneStartedAt = null, string status = null,
             string outcome = null, bool keepOutcome = true, Route route = null, bool keepRoute = true,
             Dictionary<string, List<string>> loot = null, List<string> discarded = null, List<string> log = null,
             RngState rngState = null, string locationId = null, bool keepLocation = true, int? nodesVisited = null,
-            IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> kills = null)
+            IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> kills = null,
+            IReadOnlyDictionary<string, IReadOnlyList<string>> artsUsed = null)
         {
             IReadOnlyDictionary<string, IReadOnlyList<string>> lootValue = loot == null
                 ? Loot.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value.ToList())
@@ -184,7 +204,7 @@ namespace Safehouse.Core
                 lootValue, discarded ?? Discarded, log ?? Log, rngState ?? RngState, Mode,
                 keepRoute ? (route ?? Route) : route,
                 keepLocation ? (locationId ?? LocationId) : locationId,
-                nodesVisited ?? NodesVisited, kills ?? Kills);
+                nodesVisited ?? NodesVisited, kills ?? Kills, artsUsed ?? ArtsUsed);
         }
     }
 
@@ -267,7 +287,8 @@ namespace Safehouse.Core
         /// the fighter carries their Gundog sheet, and a party with a classed sheet fights by the rulebook
         /// (<see cref="GundogFight"/>); without it, or with only blank sheets, they fight by the Python rules.
         /// </summary>
-        public static Fighter BuildFighter(Profile profile, GearData gear, CombatNumbers numbers = null)
+        public static Fighter BuildFighter(Profile profile, GearData gear, CombatNumbers numbers = null,
+            IReadOnlyDictionary<string, ItemDefinition> catalog = null, IEnumerable<string> artsUsed = null)
         {
             var worn = profile.Loadout.Items.ToDictionary(item => item.Slot, item => item.ItemId);
             worn.TryGetValue(LoadoutSlots.Primary, out var weaponId);
@@ -295,7 +316,8 @@ namespace Safehouse.Core
             return new Fighter(profile.ProfileId, profile.DisplayName, profile.BodyParts, max, conditions,
                 weapon, ammo, gear.ArmorClasses(armorIds), healPool,
                 med != null && med.StopsLightBleed, med != null && med.StopsHeavyBleed, med != null && med.TreatsFracture,
-                numbers?.Rulebook != null ? profile.Gundog : null);
+                numbers?.Rulebook != null ? profile.Gundog : null,
+                numbers?.Rulebook != null ? GundogCarry.Penalty(profile, catalog) : 0, artsUsed);
         }
 
         public static int CarryLimit(Profile profile, GearData gear) =>
@@ -351,7 +373,8 @@ namespace Safehouse.Core
                 status: wiped ? ExpeditionStatus.Completed : ExpeditionStatus.AwaitingChoice,
                 outcome: wiped ? "wiped" : null, keepOutcome: false,
                 loot: loot, discarded: discarded, log: Trim(log),
-                rngState: new RngState(state.Version, state.Words, state.Index, state.GaussNext), kills: kills);
+                rngState: new RngState(state.Version, state.Words, state.Index, state.GaussNext), kills: kills,
+                artsUsed: ArtsUsed(expedition, updated));
             return (resolvedExpedition, updated);
         }
 
@@ -386,7 +409,7 @@ namespace Safehouse.Core
                 rngState: new RngState(state.Version, state.Words, state.Index, state.GaussNext),
                 status: wiped ? ExpeditionStatus.Completed : expedition.Status,
                 outcome: wiped ? "wiped" : expedition.Outcome,
-                nodesVisited: expedition.NodesVisited + 1, kills: kills);
+                nodesVisited: expedition.NodesVisited + 1, kills: kills, artsUsed: ArtsUsed(expedition, updated));
             return (next, updated);
         }
 
@@ -467,7 +490,7 @@ namespace Safehouse.Core
             var next = expedition.With(route: expedition.Route.With(nodes: nodes), loot: loot, discarded: discarded,
                 log: Trim(log), rngState: new RngState(state.Version, state.Words, state.Index, state.GaussNext),
                 status: wiped ? ExpeditionStatus.Completed : expedition.Status,
-                outcome: wiped ? "wiped" : expedition.Outcome, kills: kills);
+                outcome: wiped ? "wiped" : expedition.Outcome, kills: kills, artsUsed: ArtsUsed(expedition, updated));
             return (next, updated);
         }
 
@@ -634,6 +657,24 @@ namespace Safehouse.Core
             }
 
             return expedition.Route.Nodes[expedition.Route.CurrentNodeId];
+        }
+
+        /// <summary>The trip's spent arts plus whatever the fighters played since.</summary>
+        private static Dictionary<string, IReadOnlyList<string>> ArtsUsed(Expedition expedition,
+            IReadOnlyDictionary<string, Fighter> fighters)
+        {
+            var used = expedition.ArtsUsed.ToDictionary(pair => pair.Key, pair => pair.Value);
+            foreach (var pair in fighters)
+            {
+                var all = (used.TryGetValue(pair.Key, out var before) ? before : new string[0])
+                    .Concat(pair.Value.ArtsUsed).Distinct().ToList();
+                if (all.Count > 0)
+                {
+                    used[pair.Key] = all;
+                }
+            }
+
+            return used;
         }
 
         private static Dictionary<string, IReadOnlyDictionary<string, int>> CopyKills(

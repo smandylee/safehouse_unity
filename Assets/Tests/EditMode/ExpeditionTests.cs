@@ -167,6 +167,8 @@ namespace Safehouse.Tests
                     if (after.Status == CharacterSheet.Active)
                     {
                         CollectionAssert.Contains(after.Quests.ExtractedMapIds, "factory");
+                        Assert.AreEqual(GundogGrowth.ExtractionAward, after.Gundog.Experience,
+                            "getting out alive is worth main objective + survival XP");
                     }
                 }
             }

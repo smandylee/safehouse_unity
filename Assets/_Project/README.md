@@ -305,6 +305,25 @@ The stash is the character's own size (10 x 20 by default, larger after a hideou
   class, caliber and armor class, and enemies onto NPC levels 2 (scav) / 3 (guards, raiders) / 4 (bosses) -
   those mappings are ours. 내구력 lost is turned back into body-part health in proportion. A party with only blank
   sheets (older characters) still fights by the Python rules (`CombatLoader.LoadPython()` forces that).
+- Arts in rulebook fights (`GundogFight`): each pick is once per mission, tracked on the expedition (`arts_used`,
+  expedition schema 6). Always-on arts (컴뱃 센스, 마스터즈 by weapon class, 터프니스, 캐퍼시티 업) always apply;
+  one-shot arts are played automatically, only when the fight is pressing (an enemy above scav level, or a member at
+  half 내구력 or less). Covered: hit bonuses (슈어 샷, 샤프 슈터, 마샬 아츠, 미들 네임, 어택 포메이션, 어드바이스),
+  defence (커버 포메이션, 파 시어, 플로우 디텍션, 나인 라이브스, 카운터 플롯, 앤티도트), rolls (페이틀 샷, 원 샷 원 킬,
+  피니시 블로우, 커스터마이즈, 페이버릿 웨폰, 펩 토크, 프론트 액션), initiative (택티컬 센스, 스페이스 퍼셉션,
+  아웃 제너럴, 퀵 드로우, 거합술), extra attacks (건 액션, 알카난), damage (핀홀 샷, 시리어스 운즈), recovery
+  (아다만시, 엔돌핀, 리바이브) and first aid (퍼스트 에이드, 메디컬 사이언스, 아스클레피오스); 〈조달〉 checks use
+  컨피던스 / 파운트 오브 널리지 / 킬링 익스프레션. Arts the fight does not model (evasion, vehicles, info,
+  negotiation, 컴뱃 무브, 샷 버스트, 녹 다운, 섬즈 업, ...) have no effect yet. Enemies have no arts.
+- Rulebook growth, carrying and acquisition (`Core/GundogGrowth.cs`, profile schema 13):
+  - XP: extracting alive earns 3 (main objective 2 + survived 1). CHARACTER's GROWTH section spends it at book
+    prices (ability +1 = 5, skill to LV n = n, one art past the 3 + 2 = 3) and saves at once; free editing stays.
+  - CP: the 근력 × 체격 frame against rig + backpack contents and the weapon/ammo/meds in hand (2 grid cells =
+    1 CP; worn armor, helmet, rig and backpack are off-frame). Every 5 CP over costs rulebook fights 10% on
+    shooting and melee rates. CHARACTER shows the frame and the current load.
+  - Acquisition: an offer's 입수치 comes from its loyalty level (LL1 8, LL2 11, LL3 13, LL4 15). 11+ needs a
+    〈조달〉 check on TRADERS (achievement ≥ 입수치); success opens the offer for good, failure locks it until it
+    restocks. Loyalty still applies, and blank-sheet characters buy as before.
 - Hideout effects other than stash size / fuel consumption / production speed are not wired to combat or expeditions
   yet; the UI upgrades and saves them, but the systems that will read them are still Python-only.
 - Korean text (character bios, names) has no font yet - see "Fonts" above.

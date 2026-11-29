@@ -44,6 +44,8 @@ namespace Safehouse.UI
         private int _reward;
         private Label _rewardLabel;
         private bool _editing;
+        private int _experience;
+        private int _extraArts;
         private string _loadedName = "";
         private readonly Dictionary<string, string> _loadedText = new Dictionary<string, string>();
         private List<string> _loadedCareer = new List<string>();
@@ -105,6 +107,8 @@ namespace Safehouse.UI
             _main = "assault";
             _sub = "scout";
             _reward = 0;
+            _experience = 0;
+            _extraArts = 0;
             _loadedName = "";
             _loadedText.Clear();
             _loadedCareer = Enumerable.Repeat("", Gundog.CareerLines).ToList();
@@ -136,6 +140,8 @@ namespace Safehouse.UI
             }
 
             _reward = sheet.RewardPoints;
+            _experience = sheet.Experience;
+            _extraArts = sheet.HasClass ? sheet.ExtraArts : 0;
             _loadedName = profile.DisplayName;
             foreach (var pair in profile.Bio)
             {
@@ -218,6 +224,13 @@ namespace Safehouse.UI
                 line.SetValueWithoutNotify(index < _loadedCareer.Count ? _loadedCareer[index] : "");
                 _career.Add(line);
                 column.Add(line);
+            }
+
+            var growing = _editing ? GearScreenController.Current?.Session?.Profile : null;
+            if (growing != null && growing.Gundog.HasClass)
+            {
+                column.Add(Section("GROWTH (XP)"));
+                column.Add(GrowthSection(growing));
             }
 
             column.Add(Section("SHEET"));
@@ -328,6 +341,110 @@ namespace Safehouse.UI
             return box;
         }
 
+        // ---- growth and carrying ----
+
+        private static IReadOnlyDictionary<string, ItemDefinition> _catalog;
+
+        private static IReadOnlyDictionary<string, ItemDefinition> Catalog =>
+            _catalog ?? (_catalog = CatalogLoader.Load());
+
+        /// <summary>The CP frame from 근력 × 체격, and (when editing) what the character carries against it.</summary>
+        private string CarryText(GundogSheet sheet)
+        {
+            var shape = GundogCarry.Shape(sheet);
+            var text = $"CP 틀 {shape.Rows}×{shape.Columns} = {GundogCarry.Frame(sheet)} CP (한도 {GundogCarry.Limit(sheet)})";
+            var current = _editing ? GearScreenController.Current?.Session?.Profile : null;
+            if (current == null)
+            {
+                return text;
+            }
+
+            var load = GundogCarry.Load(current, Catalog);
+            var penalty = GundogCarry.Penalty(sheet, load);
+            return text + $"  ·  지금 소지 {load} CP" + (load > GundogCarry.Limit(sheet) ? " (한도 초과)" : "") +
+                (penalty > 0 ? $" → 사격계·격투계·운동계 -{penalty}%" : " → 패널티 없음");
+        }
+
+        /// <summary>
+        /// Spending XP the rulebook way, on the saved sheet: ability +1 (5 XP), skill +1 level (the new level in XP),
+        /// one more art (3 XP). Each spend saves at once; unsaved free edits above are reloaded from the save.
+        /// </summary>
+        private VisualElement GrowthSection(Profile current)
+        {
+            var sheet = current.Gundog;
+            var box = new VisualElement();
+            box.Add(Muted($"미사용 XP {sheet.Experience}  ·  원정에서 살아서 탈출하면 +{GundogGrowth.ExtractionAward} " +
+                $"(주 목표 {GundogGrowth.ExtractXp} + 생존 {GundogGrowth.SurvivedXp}). XP를 쓰면 바로 저장되고, " +
+                "위에서 저장하지 않은 편집은 되돌아갑니다."));
+
+            var abilities = Gundog.Abilities.ToList();
+            var ability = new DropdownField("능력치",
+                abilities.Select(stat => $"{stat.Name} {sheet.Abilities[stat.StatId]}").ToList(), 0);
+            box.Add(GrowthRow(ability, $"+1 ({GundogGrowth.AbilityCost} XP)",
+                () => GundogGrowth.RaiseAbility(sheet, abilities[Math.Max(0, ability.index)].StatId)));
+
+            var skills = Gundog.Skills.ToList();
+            var skill = new DropdownField("기능", skills.Select(entry =>
+            {
+                var level = sheet.SkillLevels[entry.SkillId];
+                return level >= sheet.SkillLevelCap(entry.SkillId)
+                    ? $"{entry.Name} LV {level} (최대)"
+                    : $"{entry.Name} LV {level}→{level + 1} ({GundogGrowth.SkillCost(level + 1)} XP)";
+            }).ToList(), 0);
+            box.Add(GrowthRow(skill, "LV +1",
+                () => GundogGrowth.RaiseSkill(sheet, skills[Math.Max(0, skill.index)].SkillId)));
+
+            var arts = Gundog.FindClass(sheet.MainClass).Arts
+                .Concat(sheet.SubClass == sheet.MainClass ? Enumerable.Empty<GundogArt>() : Gundog.FindClass(sheet.SubClass).Arts)
+                .Concat(Gundog.CommonArts)
+                .Where(art => art.Choice == GundogArtChoice.None && sheet.Arts.All(pick => pick.ArtId != art.ArtId))
+                .ToList();
+            if (arts.Count > 0)
+            {
+                var art = new DropdownField("아츠", arts.Select(entry => entry.Name).ToList(), 0);
+                box.Add(GrowthRow(art, $"습득 ({GundogGrowth.ArtCost} XP)",
+                    () => GundogGrowth.LearnArt(sheet, new GundogArtPick(arts[Math.Max(0, art.index)].ArtId))));
+            }
+
+            box.Add(Muted("무기·기능을 지정하는 아츠는 XP로 칸을 늘린 뒤 위 CLASS ARTS에서 골라 SAVE 하세요."));
+            return box;
+        }
+
+        private VisualElement GrowthRow(DropdownField picker, string action, Func<GundogSheet> spend)
+        {
+            var row = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginBottom = 4 } };
+            picker.style.minWidth = 260;
+            row.Add(picker);
+            var button = new Button(() => Spend(spend)) { text = action };
+            button.AddToClassList("btn");
+            button.AddToClassList("btn-primary");
+            button.AddToClassList("sheet-art");
+            row.Add(button);
+            return row;
+        }
+
+        private void Spend(Func<GundogSheet> spend)
+        {
+            var session = GearScreenController.Current?.Session;
+            if (session == null)
+            {
+                return;
+            }
+
+            try
+            {
+                var profile = session.Profile;
+                session.EditCharacter(profile.DisplayName, profile.Bio, spend());
+                Load(session.Profile);
+                Build();
+                _error.text = $"XP를 썼습니다. 남은 XP {session.Profile.Gundog.Experience}.";
+            }
+            catch (Exception error)
+            {
+                _error.text = error.Message;
+            }
+        }
+
         private static Button ModeButton(string text, bool on, Action action)
         {
             var button = new Button(action) { text = text };
@@ -342,7 +459,7 @@ namespace Safehouse.UI
                 _career.Count == Gundog.CareerLines
                     ? _career.Select(field => field.value.Trim()).ToList()
                     : Enumerable.Repeat("", Gundog.CareerLines).ToList(),
-                _reward, Text("rank"), Text("language"), Text("occupation"), Text("era"));
+                _reward, Text("rank"), Text("language"), Text("occupation"), Text("era"), _experience, _extraArts);
 
         private string Text(string key) => _identity.ContainsKey(key) ? _identity[key].value.Trim() : "";
 
@@ -459,12 +576,16 @@ namespace Safehouse.UI
                 _skills.Add(row);
             }
 
-            _derived.text = $"내구력 {sheet.Durability}  ·  이동력 {sheet.Movement}  ·  기능 레벨 합계 {_levels.Values.Sum()}";
+            _derived.text = $"내구력 {sheet.Durability}  ·  이동력 {sheet.Movement}  ·  기능 레벨 합계 {_levels.Values.Sum()}\n" +
+                CarryText(sheet);
             var fight = Muted("원정 전투: 무기 기능치로 명중(D%), 관통값 = 탄 관통력 + 기능 레벨 + 달성치 vs 장갑치, " +
                 $"행동 순서는 〈전술〉 {sheet.SkillValue("tactics")}%, 기절·몽롱함 저항은 〈강인함〉 {sheet.SkillValue("toughness")}%, " +
                 $"전투 후 치료는 〈의료〉 {sheet.SkillValue("medicine")}%.");
             fight.style.marginTop = 6;
             _skills.Add(fight);
+            var arts = Muted("아츠: 원정마다 각 1회. 상시(—) 아츠는 늘 적용되고, 1회용 아츠는 위급한 전투(경호원·보스, 또는 " +
+                "아군 내구력 절반 이하)에서 자동으로 사용됩니다. 비전투 아츠(정보처리·교섭·조종 등)는 아직 효과가 없습니다.");
+            _skills.Add(arts);
         }
 
         private VisualElement SkillCell(GundogSheet sheet, GundogSkill skill)
@@ -577,10 +698,12 @@ namespace Safehouse.UI
             _artChoice.Clear();
             var sheet = SafeSheet() ?? GundogSheet.Blank;
             var slots = sheet.ArtSlots();
+            var limit = Gundog.CreationArts + _extraArts;
+            var learned = _extraArts > 0 ? $" · XP로 습득한 칸 {_extraArts}" : "";
             var counter = _main == _sub
-                ? $"습득 {_arts.Count}/{Gundog.CreationArts} (메인과 서브가 같은 클래스: 클래스 아츠 최대 {Gundog.CreationArts}개)"
+                ? $"습득 {_arts.Count}/{limit} (메인과 서브가 같은 클래스: 클래스 아츠 최대 {limit}개){learned}"
                 : $"메인 {slots.Main}/{Gundog.CreationMainArts} · 서브 {slots.Sub}/{Gundog.CreationSubArts} · 공용 {slots.Common} · " +
-                  $"합계 {_arts.Count}/{Gundog.CreationArts} (공용 아츠는 어느 칸이든 대신할 수 있습니다)";
+                  $"합계 {_arts.Count}/{limit}{learned} (공용 아츠는 어느 칸이든 대신할 수 있습니다)";
             _artRow.Add(Muted(counter));
 
             AddArtGroup("메인 · " + Gundog.FindClass(_main).Name, Gundog.FindClass(_main).Arts);
@@ -641,9 +764,11 @@ namespace Safehouse.UI
             Func<string> read;
             if (art.Choice == GundogArtChoice.Weapon)
             {
-                var weapon = Field("무기");
+                var weapons = Gundog.WeaponChoices;
+                var weapon = new DropdownField("무기", weapons.Select(entry => entry.Name).ToList(), 0);
+                weapon.style.minWidth = 200;
                 _artChoice.Add(weapon);
-                read = () => weapon.value.Trim();
+                read = () => weapons[Math.Max(0, weapon.index)].Id;
             }
             else
             {
@@ -695,7 +820,10 @@ namespace Safehouse.UI
                     RefreshArts();
                     RefreshSkills();
                 }));
-                var choice = pick.Choice.Length == 0 ? "" : " (" + (Gundog.FindSkill(pick.Choice)?.Name ?? pick.Choice) + ")";
+                var choice = pick.Choice.Length == 0 ? ""
+                    : " (" + (art.Choice == GundogArtChoice.Weapon
+                        ? Gundog.WeaponChoiceName(pick.Choice)
+                        : Gundog.FindSkill(pick.Choice)?.Name ?? pick.Choice) + ")";
                 var text = new Label($"《{art.Name}》{choice}  [{art.Timing}]  {art.Summary}");
                 text.style.whiteSpace = WhiteSpace.Normal;
                 text.style.flexShrink = 1;
