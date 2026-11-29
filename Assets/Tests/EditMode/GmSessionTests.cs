@@ -136,6 +136,188 @@ namespace Safehouse.Tests
         }
 
         [Test]
+        public void WallsBlockTheLineAndCoverInFrontCounts()
+        {
+            var shooter = Shooter(0, 0);
+            var target = Dummy(6, 0);
+            var walled = Table(shooter, target).With(terrain: new Dictionary<string, CellTerrain>
+            {
+                [GmRules.Key(3, 0)] = CellTerrain.Wall,
+            });
+            Assert.IsFalse(GmRules.LineOfSight(walled, shooter, target));
+            Assert.Throws<ValidationException>(() =>
+                GmRules.Attack(walled, shooter.TokenId, target.TokenId, NoSheet, Rules, PythonRandom.Seed(1)));
+
+            var crate = Table(shooter, target).With(terrain: new Dictionary<string, CellTerrain>
+            {
+                [GmRules.Key(5, 0)] = CellTerrain.Cover,
+            });
+            Assert.IsTrue(GmRules.LineOfSight(crate, shooter, target));
+            Assert.IsTrue(GmRules.InCover(crate, shooter, target), "the crate right in front of the target");
+            var farCrate = Table(shooter, target).With(terrain: new Dictionary<string, CellTerrain>
+            {
+                [GmRules.Key(1, 0)] = CellTerrain.Cover,
+            });
+            Assert.IsFalse(GmRules.InCover(farCrate, shooter, target), "a crate by the shooter covers nobody");
+        }
+
+        [Test]
+        public void TokensArePlacedFreelyBeforeTheFightAndMoveByMethodAfter()
+        {
+            var runner = Dummy(0, 0);
+            var table = Table(runner);
+            var placed = GmRules.MoveToken(table, runner.TokenId, 20, 10, 8);
+            Assert.AreEqual(GmRules.Still, placed.Token(runner.TokenId).Moving, "round 0 is setting the table");
+
+            var fighting = placed.With(round: 1);
+            var careful = GmRules.MoveToken(fighting, runner.TokenId, 18, 10, 8);
+            Assert.AreEqual(GmRules.Careful, careful.Token(runner.TokenId).Moving);
+            var normal = GmRules.MoveToken(fighting, runner.TokenId, 16, 10, 8);
+            Assert.AreEqual(GmRules.Normal, normal.Token(runner.TokenId).Moving);
+            var full = GmRules.MoveToken(fighting, runner.TokenId, 2, 10, 8);
+            Assert.AreEqual(GmRules.Full, full.Token(runner.TokenId).Moving, "36 m is a full move at move power 8");
+            Assert.Throws<ValidationException>(() => GmRules.MoveToken(fighting, runner.TokenId, 0, 0, 8), "past a full move");
+
+            Assert.AreEqual(20, GmRules.MovePenalty(normal.Token(runner.TokenId)));
+            Assert.AreEqual(60, GmRules.MovePenalty(full.Token(runner.TokenId)));
+            Assert.AreEqual(20, GmRules.MovingTargetPenalty(full.Token(runner.TokenId)));
+            var next = GmRules.NextRound(full, NoSheet, Rules, PythonRandom.Seed(1));
+            Assert.AreEqual(GmRules.Still, next.Token(runner.TokenId).Moving, "a new round starts standing still");
+        }
+
+        [Test]
+        public void MovingAndArtsSurviveASaveAndSchemaOneFilesStillLoad()
+        {
+            var token = Dummy(2, 2).With(moving: GmRules.Full, artsUsed: new[] { "assault-5" });
+            var table = Table(token);
+            var json = GmSessionSerializer.ToJson(table);
+            var back = GmSessionSerializer.FromJson(json).Token(token.TokenId);
+            Assert.AreEqual(GmRules.Full, back.Moving);
+            CollectionAssert.AreEqual(new[] { "assault-5" }, back.ArtsUsed);
+
+            json["schema_version"] = 1;
+            foreach (var entry in (Newtonsoft.Json.Linq.JArray)json["tokens"])
+            {
+                ((Newtonsoft.Json.Linq.JObject)entry).Remove("moving");
+                ((Newtonsoft.Json.Linq.JObject)entry).Remove("arts_used");
+            }
+
+            var old = GmSessionSerializer.FromJson(json).Token(token.TokenId);
+            Assert.AreEqual(GmRules.Still, old.Moving);
+            Assert.AreEqual(0, old.ArtsUsed.Count);
+        }
+
+        [Test]
+        public void SettlingCanHandOutItemsAndABackgroundMapIsKept()
+        {
+            var catalog = CatalogLoader.Load();
+            var gear = GearLoader.Load(catalog);
+            var profile = Profile.CreateNew(NewId(), "Looter");
+            var token = GmRules.FromProfile(profile, gear, Rules, NewId(), 0, 0);
+            var itemId = catalog.Values.First(item => item.Width == 1 && item.Height == 1).ItemId;
+
+            var paid = GmRules.Settle(profile, token, CharacterSheet.Active, 0, 0, new[] { itemId, itemId }, catalog);
+            Assert.AreEqual(profile.Stash.Stash.Count + 2, paid.Stash.Stash.Count);
+            Assert.Throws<ValidationException>(() =>
+                GmRules.Settle(profile, token, CharacterSheet.Active, 0, 0, new[] { "no-such-item" }, catalog));
+
+            var mapId = MapLoader.LoadMaps(catalog).Keys.First();
+            var table = Table(token).With(background: mapId);
+            Assert.AreEqual(mapId, GmSessionSerializer.FromJson(GmSessionSerializer.ToJson(table)).Background);
+            Assert.IsNull(table.With(background: "").Background, "an empty background clears it");
+        }
+
+        [Test]
+        public void ATrsMovesRunnersByAchievementAndStopsThemOnAFailure()
+        {
+            Assert.AreEqual(1, TrsRules.Steps(5));
+            Assert.AreEqual(2, TrsRules.Steps(6));
+            Assert.AreEqual(3, TrsRules.Steps(12));
+            Assert.AreEqual(4, TrsRules.Steps(18));
+
+            var runner = GmRules.Npc(NewId(), "Runner", 3, null, null, 0, 20, 0, 0, SessionToken.Party);
+            var ranges = new[] { new TrsRange("athletics", 0, 4), new TrsRange("detect", 0, 4) };
+            var table = TrsRules.Start(Table(runner, Dummy(5, 5)), "Escape", ranges, 3);
+            Assert.AreEqual(1, table.Trs.Runners.Count, "only the party runs");
+
+            bool sawMove = false, sawStop = false;
+            for (var seed = 1; seed <= 60 && !(sawMove && sawStop); seed++)
+            {
+                var after = TrsRules.Roll(table, runner.TokenId, NoSheet, Rules, PythonRandom.Seed(seed));
+                var moved = after.Trs.Runners.Single();
+                Assert.AreEqual(1, moved.Rolls);
+                if (moved.Stopped)
+                {
+                    sawStop = true;
+                    Assert.Throws<ValidationException>(() =>
+                        TrsRules.Roll(after, runner.TokenId, NoSheet, Rules, PythonRandom.Seed(seed)), "stopped for this limit");
+                    var next = TrsRules.NextLimit(after);
+                    Assert.IsFalse(next.Trs.Runners.Single().Stopped, "a new limit lets them roll again");
+                    Assert.AreEqual(1, next.Trs.Elapsed);
+                }
+                else if (moved.Cell > 0 || moved.Range > 0)
+                {
+                    sawMove = true;
+                }
+            }
+
+            Assert.IsTrue(sawMove && sawStop);
+
+            var saved = GmSessionSerializer.FromJson(GmSessionSerializer.ToJson(table));
+            Assert.AreEqual("Escape", saved.Trs.Title);
+            Assert.AreEqual(2, saved.Trs.Ranges.Count);
+            Assert.IsNull(TrsRules.End(table).Trs);
+        }
+
+        [Test]
+        public void DoorsAndWindowsShapeSightCoverAndMovement()
+        {
+            var shooter = Shooter(0, 0);
+            var target = Dummy(6, 0);
+            GmSession With(CellTerrain terrain) => Table(shooter, target).With(terrain: new Dictionary<string, CellTerrain>
+            {
+                [GmRules.Key(5, 0)] = terrain,
+            });
+
+            Assert.IsFalse(GmRules.LineOfSight(With(CellTerrain.Door), shooter, target), "a closed door blocks sight");
+            Assert.IsTrue(GmRules.LineOfSight(With(CellTerrain.OpenDoor), shooter, target));
+            Assert.IsFalse(GmRules.InCover(With(CellTerrain.OpenDoor), shooter, target));
+            Assert.IsTrue(GmRules.LineOfSight(With(CellTerrain.Window), shooter, target), "a window can be shot through");
+            Assert.IsTrue(GmRules.InCover(With(CellTerrain.Window), shooter, target), "and covers whoever is behind it");
+
+            Assert.Throws<ValidationException>(() => GmRules.MoveToken(With(CellTerrain.Door), shooter.TokenId, 5, 0, 8));
+            Assert.Throws<ValidationException>(() => GmRules.MoveToken(With(CellTerrain.Window), shooter.TokenId, 5, 0, 8));
+            Assert.DoesNotThrow(() => GmRules.MoveToken(With(CellTerrain.OpenDoor), shooter.TokenId, 5, 0, 8));
+
+            var saved = GmSessionSerializer.FromJson(GmSessionSerializer.ToJson(With(CellTerrain.Window).With(notes: "Two guards.\nA locked gate.")));
+            Assert.AreEqual(CellTerrain.Window, saved.TerrainAt(5, 0));
+            Assert.AreEqual("Two guards.\nA locked gate.", saved.Notes);
+        }
+
+        [Test]
+        public void AnAreaMapMovesFreelyAndDetectionGivesADistance()
+        {
+            Assert.AreEqual(0, AreaRules.DetectionBand(1, 0));
+            Assert.AreEqual(1, AreaRules.DetectionBand(3, 0));
+            Assert.AreEqual(2, AreaRules.DetectionBand(6, 0));
+            Assert.AreEqual(3, AreaRules.DetectionBand(7, 0));
+            Assert.AreEqual(1, AreaRules.DetectionBand(6, 1), "dense ground: one band closer");
+            Assert.AreEqual(3, AreaRules.DetectionBand(6, -1), "open ground: one band farther");
+
+            var scout = GmRules.Npc(NewId(), "Scout", 3, null, null, 0, 20, 0, 0, SessionToken.Party);
+            var patrol = Dummy(4, 4);
+            var area = new GmSession(NewId(), "Valley", 8, 8, GmSession.AreaScale, null, new[] { scout, patrol }, 1, null, false);
+            Assert.IsTrue(area.IsArea);
+            var moved = GmRules.MoveToken(area, scout.TokenId, 7, 7, 8);
+            Assert.AreEqual(GmRules.Still, moved.Token(scout.TokenId).Moving, "area moves are free");
+            StringAssert.Contains("1400 m", moved.Log.Last());
+
+            var detected = AreaRules.Detect(area, new AreaConditions(false, 2, 1, -1), NoSheet, Rules, PythonRandom.Seed(3));
+            Assert.Greater(detected.Log.Count, area.Log.Count + 4);
+            StringAssert.Contains("Detection: MOONLIGHT, DENSE ground, enemy UNAWARE", string.Join("\n", detected.Log));
+        }
+
+        [Test]
         public void ASessionSurvivesASaveAndALoad()
         {
             var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "safehouse-gm-" + NewId());

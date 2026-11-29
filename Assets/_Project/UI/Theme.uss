@@ -982,3 +982,14 @@
 
 .gear-root .unity-base-popup-field__input { padding: 0 8px; }
 .gear-root .unity-base-popup-field__text { -unity-text-align: middle-left; }
+
+.palette-spent .palette-name { color: rgb(88, 88, 80); }
+.board-shade { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(10, 10, 9, 0.55); }
+.trs-label { width: 150px; font-size: 10px; color: rgb(150, 146, 130); }
+.trs-cell { width: 30px; height: 22px; margin-right: 3px; justify-content: center; align-items: center; background-color: rgba(255, 255, 255, 0.03); border-width: 1px; border-color: rgb(50, 50, 45); }
+.trs-cell-on { border-color: rgb(192, 178, 132); background-color: rgba(192, 178, 132, 0.12); }
+.trs-marker { font-size: 9px; color: rgb(226, 222, 204); }
+.board-door { background-color: rgb(110, 84, 52); border-color: rgb(150, 116, 72); }
+.board-door-open { background-color: rgba(150, 116, 72, 0.25); }
+.board-window { background-color: rgba(120, 150, 170, 0.35); border-color: rgb(120, 150, 170); }
+.session-notes .unity-base-text-field__input { min-height: 70px; -unity-text-align: upper-left; white-space: normal; }

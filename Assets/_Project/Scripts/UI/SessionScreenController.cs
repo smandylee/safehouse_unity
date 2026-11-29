@@ -22,6 +22,8 @@ namespace Safehouse.UI
             Target,
             Wall,
             Cover,
+            Door,
+            Window,
             Erase,
         }
 
@@ -48,6 +50,27 @@ namespace Safehouse.UI
         private int _modifier;
         private string _dice = "2D6";
         private string _title = "New session";
+        private int _width = 24;
+        private int _height = 16;
+        private string _itemSearch = "";
+        private bool _area;
+        private bool _urban = true;
+        private int _light;
+        private int _ground;
+        private int _alert;
+        private string _trsTitle = "Infiltration";
+        private int _trsLimit = 5;
+        private readonly List<(string Skill, int Modifier, int Cells)> _trsRanges = new List<(string, int, int)>
+        {
+            ("field_ops", 0, 4), ("detect", 0, 4), ("urban_ops", -10, 4), ("sleight", -10, 5), ("athletics", -20, 5),
+        };
+        private readonly Dictionary<string, List<string>> _rewards = new Dictionary<string, List<string>>();
+        private static Dictionary<string, ItemDefinition> _catalog;
+        private static Dictionary<string, MapDefinition> _maps;
+
+        private static Dictionary<string, ItemDefinition> Catalog => _catalog ?? (_catalog = CatalogLoader.Load());
+
+        private static Dictionary<string, MapDefinition> Maps => _maps ?? (_maps = MapLoader.LoadMaps(Catalog));
         private readonly PythonRandom _random = PythonRandom.Create();
         private readonly Dictionary<string, Profile> _profiles = new Dictionary<string, Profile>();
         private readonly Dictionary<string, (string Status, int Xp, int Roubles)> _settle =
@@ -212,7 +235,8 @@ namespace Safehouse.UI
             {
                 try
                 {
-                    var made = GmSession.Create(NewId(), string.IsNullOrWhiteSpace(_title) ? "Session" : _title.Trim());
+                    var made = GmSession.Create(NewId(), string.IsNullOrWhiteSpace(_title) ? "Session" : _title.Trim(),
+                        _width, _height, _area ? GmSession.AreaScale : 2);
                     Repository.Save(made);
                     _session = made;
                     _selectedId = _targetId = null;
@@ -227,6 +251,33 @@ namespace Safehouse.UI
                 Render();
             }, primary: true));
             _left.Add(create);
+            var size = Row();
+            size.style.marginTop = 4;
+            size.Add(Tag("SIZE", "text-label"));
+            size.Add(new VisualElement { style = { flexGrow = 1 } });
+            size.Add(Step("−", () =>
+            {
+                _width = Math.Max(8, _width - 4);
+                _height = Math.Max(6, _height - 2);
+                Render();
+            }));
+            size.Add(Tag($"{_width}×{_height}", "stepper-value"));
+            size.Add(Step("+", () =>
+            {
+                _width = Math.Min(GmSession.MaxSize, _width + 4);
+                _height = Math.Min(GmSession.MaxSize, _height + 2);
+                Render();
+            }));
+            _left.Add(size);
+            var kindRow = Row();
+            kindRow.Add(Tag("MAP", "text-label"));
+            kindRow.Add(new VisualElement { style = { flexGrow = 1 } });
+            kindRow.Add(Small(_area ? "AREA · 100 m" : "POINT · 2 m", () =>
+            {
+                _area = !_area;
+                Render();
+            }));
+            _left.Add(kindRow);
 
             if (_session == null)
             {
@@ -244,6 +295,17 @@ namespace Safehouse.UI
             {
                 return;
             }
+
+            _left.Add(Caption("BACKGROUND"));
+            var maps = Maps.Values.OrderBy(map => map.Name).ToList();
+            var choices = new[] { "None (grid only)" }.Concat(maps.Select(map => map.Name)).ToList();
+            var current = maps.FindIndex(map => map.MapId == _session.Background) + 1;
+            var background = new DropdownField(choices, Math.Max(0, current));
+            background.AddToClassList("sheet-dropdown");
+            background.style.width = StyleKeyword.Auto;
+            background.RegisterValueChangedCallback(_ => Change(session =>
+                session.With(background: background.index <= 0 ? "" : maps[background.index - 1].MapId)));
+            _left.Add(background);
 
             _left.Add(Caption("ADD A CHARACTER"));
             var free = _profiles.Values.Where(profile => _session.Tokens.All(token => token.ProfileId != profile.ProfileId))
@@ -398,6 +460,15 @@ namespace Safehouse.UI
             var size = Math.Max(14, Math.Min(680 / _session.Width, 460 / _session.Height));
             _board.style.width = size * _session.Width;
             _board.style.height = size * _session.Height;
+            var picture = _session.Background == null ? null : RaidArt.Map(_session.Background);
+            _board.style.backgroundImage = picture == null ? new StyleBackground(StyleKeyword.None) : new StyleBackground(picture);
+            if (picture != null)
+            {
+                BackgroundScale.Set(_board.style, UnityEngine.ScaleMode.ScaleAndCrop);
+                var shade = new VisualElement { pickingMode = PickingMode.Ignore };
+                shade.AddToClassList("board-shade");
+                _board.Add(shade);
+            }
             var selected = _selectedId == null ? null : _session.Tokens.FirstOrDefault(token => token.TokenId == _selectedId);
             var reach = selected == null ? (Normal: 0, Full: 0) : Move(selected);
             for (var y = 0; y < _session.Height; y++)
@@ -411,11 +482,14 @@ namespace Safehouse.UI
                     var terrain = _session.TerrainAt(x, y);
                     cell.EnableInClassList("board-wall", terrain == CellTerrain.Wall);
                     cell.EnableInClassList("board-cover", terrain == CellTerrain.Cover);
+                    cell.EnableInClassList("board-door", terrain == CellTerrain.Door);
+                    cell.EnableInClassList("board-door-open", terrain == CellTerrain.OpenDoor);
+                    cell.EnableInClassList("board-window", terrain == CellTerrain.Window);
                     cell.style.left = x * size;
                     cell.style.top = y * size;
                     cell.style.width = size;
                     cell.style.height = size;
-                    if (selected != null && _tool == Tool.Move && !selected.Out)
+                    if (selected != null && _tool == Tool.Move && !selected.Out && _session.Round > 0)
                     {
                         var squares = Math.Abs(selected.X - x) + Math.Abs(selected.Y - y);
                         cell.EnableInClassList("board-reach", squares > 0 && squares <= reach.Normal);
@@ -456,10 +530,16 @@ namespace Safehouse.UI
         /// <summary>Squares a token can cover at a normal move and at a full move (move power = AGI + Athletics LV).</summary>
         private (int Normal, int Full) Move(SessionToken token)
         {
-            var sheet = SheetOf(token);
-            var power = sheet != null && sheet.HasClass ? sheet.Movement : 8;
+            var power = MovePower(token);
             return (GmRules.MoveSquares(_session, power, MoveMethod.Normal),
                 GmRules.MoveSquares(_session, power, MoveMethod.Full));
+        }
+
+        /// <summary>Move power: AGI + Athletics LV for a classed character, 8 for anyone else.</summary>
+        private int MovePower(SessionToken token)
+        {
+            var sheet = SheetOf(token);
+            return sheet != null && sheet.HasClass ? sheet.Movement : 8;
         }
 
         private void ClickCell(int x, int y)
@@ -474,6 +554,8 @@ namespace Safehouse.UI
             {
                 case Tool.Wall:
                 case Tool.Cover:
+                case Tool.Door:
+                case Tool.Window:
                 case Tool.Erase:
                     if (occupant != null)
                     {
@@ -481,12 +563,22 @@ namespace Safehouse.UI
                         return;
                     }
 
-                    var kind = _tool == Tool.Wall ? CellTerrain.Wall : _tool == Tool.Cover ? CellTerrain.Cover : CellTerrain.Open;
+                    var kind = _tool == Tool.Wall ? CellTerrain.Wall : _tool == Tool.Cover ? CellTerrain.Cover
+                        : _tool == Tool.Door ? CellTerrain.Door : _tool == Tool.Window ? CellTerrain.Window : CellTerrain.Open;
                     Change(session =>
                     {
                         var terrain = session.Terrain.ToDictionary(pair => pair.Key, pair => pair.Value);
                         var key = GmRules.Key(x, y);
-                        if (kind == CellTerrain.Open || (terrain.TryGetValue(key, out var existing) && existing == kind))
+                        terrain.TryGetValue(key, out var existing);
+                        if (kind == CellTerrain.Door && existing == CellTerrain.Door)
+                        {
+                            terrain[key] = CellTerrain.OpenDoor; // a click on a closed door opens it
+                        }
+                        else if (kind == CellTerrain.Door && existing == CellTerrain.OpenDoor)
+                        {
+                            terrain[key] = CellTerrain.Door; // and on an open one shuts it
+                        }
+                        else if (kind == CellTerrain.Open || existing == kind)
                         {
                             terrain.Remove(key);
                         }
@@ -519,18 +611,8 @@ namespace Safehouse.UI
                         return;
                     }
 
-                    if (_session.TerrainAt(x, y) == CellTerrain.Wall)
-                    {
-                        Say("That square is a wall.", bad: true);
-                        return;
-                    }
-
                     var mover = _session.Token(_selectedId);
-                    var squares = Math.Abs(mover.X - x) + Math.Abs(mover.Y - y);
-                    var reach = Move(mover);
-                    var how = squares <= reach.Normal ? "a normal move" : squares <= reach.Full ? "a full move" : "beyond a full move";
-                    Change(session => session.Replace(mover.With(x: x, y: y),
-                        new[] { $"{mover.Name} moves {squares} squares ({squares * session.Scale} m, {how})." }));
+                    Change(session => GmRules.MoveToken(session, mover.TokenId, x, y, MovePower(mover)));
                     return;
             }
         }
@@ -577,6 +659,9 @@ namespace Safehouse.UI
                 _rightTitle.text = "TABLE";
                 _right.Add(Muted("Click a token on the board or in the list. MOVE moves the selected token; TARGET " +
                     "picks who it attacks; WALL / COVER paint the map (cover is −20% to hit)."));
+                RenderNotes();
+                RenderArea();
+                RenderTrs();
                 RenderDice();
                 _right.Add(Caption("END OF SESSION"));
                 _right.Add(Small("SETTLE THE SESSION", () =>
@@ -591,7 +676,8 @@ namespace Safehouse.UI
             var sheet = SheetOf(token);
             _right.Add(Muted((token.IsPc ? "Player character" : $"NPC level {token.NpcLevel}") + "  ·  " +
                 (token.WeaponClass == null ? "bare hands" : Gundog.WeaponChoiceName(token.WeaponClass) + " " + (token.Caliber ?? "")) +
-                $"  ·  armor class {token.ArmorClass}"));
+                $"  ·  armor class {token.ArmorClass}" +
+                (token.Moving != GmRules.Still ? $"  ·  {token.Moving} move this round (−{GmRules.MovePenalty(token)}% checks)" : "")));
 
             var durability = Row();
             durability.Add(Tag($"DURABILITY {token.Durability}/{token.MaxDurability}", "token-card-name"));
@@ -627,9 +713,11 @@ namespace Safehouse.UI
             else
             {
                 var meters = GmRules.Meters(_session, token, target);
+                var sight = GmRules.LineOfSight(_session, token, target);
                 _right.Add(Muted($"Target {target.Name}: {GmRules.Squares(token, target)} squares, {meters} m " +
                     $"({GmRules.BandName(GmRules.Band(meters))})" +
-                    (_session.TerrainAt(target.X, target.Y) == CellTerrain.Cover ? ", in cover −20%" : "") + "."));
+                    (!sight ? ", NO LINE OF SIGHT" : GmRules.InCover(_session, token, target) ? ", in cover −20%" : "") +
+                    (GmRules.MovingTargetPenalty(target) > 0 ? ", running −20%" : "") + "."));
                 var attack = Row();
                 attack.Add(ModifierStepper());
                 attack.Add(new VisualElement { style = { flexGrow = 1 } });
@@ -647,8 +735,33 @@ namespace Safehouse.UI
                 row.AddToClassList("palette-row");
                 row.Add(Tag(entry.Label, "palette-name"));
                 row.Add(new VisualElement { style = { flexGrow = 1 } });
-                row.Add(Tag($"{entry.Rate - token.ConditionMinus + _modifier}%", "palette-rate"));
+                row.Add(Tag($"{entry.Rate - token.ConditionMinus - GmRules.MovePenalty(token) + _modifier}%", "palette-rate"));
                 _right.Add(row);
+            }
+
+            if (sheet != null && sheet.Arts.Count > 0)
+            {
+                _right.Add(Caption("ARTS  ·  ONCE PER MISSION"));
+                foreach (var pick in sheet.Arts)
+                {
+                    var art = Gundog.FindArt(pick.ArtId);
+                    var key = pick.Key;
+                    var spent = token.ArtsUsed.Contains(key);
+                    var row = new Button(() => Change(session =>
+                    {
+                        var current = session.Token(token.TokenId);
+                        var used = spent ? current.ArtsUsed.Where(entry => entry != key) : current.ArtsUsed.Concat(new[] { key });
+                        return session.Replace(current.With(artsUsed: used),
+                            new[] { $"{current.Name}: {art.Name} {(spent ? "restored" : "used")}." });
+                    }));
+                    row.AddToClassList("palette-row");
+                    row.EnableInClassList("palette-spent", spent);
+                    row.tooltip = art.Summary;
+                    row.Add(Tag((spent ? "USED  " : "") + art.Name + (pick.Choice.Length > 0 ? $" ({pick.Choice})" : ""), "palette-name"));
+                    row.Add(new VisualElement { style = { flexGrow = 1 } });
+                    row.Add(Tag(art.Timing, "art-timing"));
+                    _right.Add(row);
+                }
             }
 
             RenderDice();
@@ -663,6 +776,186 @@ namespace Safehouse.UI
                     log: session.Log.Concat(new[] { $"{token.Name} leaves the table." })));
             }));
             _right.Add(gm);
+        }
+
+        /// <summary>The GM's notes for the scene, saved when the field loses focus.</summary>
+        private void RenderNotes()
+        {
+            _right.Add(Caption("NOTES"));
+            var notes = new TextField { value = _session.Notes, multiline = true, maxLength = 4000 };
+            notes.AddToClassList("sheet-input");
+            notes.AddToClassList("session-notes");
+            notes.RegisterCallback<FocusOutEvent>(_ =>
+            {
+                if (notes.value != _session.Notes)
+                {
+                    Change(session => session.With(notes: notes.value));
+                }
+            });
+            _right.Add(notes);
+        }
+
+        /// <summary>Area-map detection: both sides' team checks under the chosen conditions.</summary>
+        private void RenderArea()
+        {
+            _right.Add(Caption("DETECTION  ·  AREA MAP"));
+            var row = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap } };
+            row.Add(Small(_urban ? "URBAN" : "FIELD", () =>
+            {
+                _urban = !_urban;
+                Render();
+            }));
+            row.Add(Small(AreaConditions.LightNames[_light], () =>
+            {
+                _light = (_light + 1) % 4;
+                Render();
+            }));
+            row.Add(Small(AreaConditions.GroundNames[_ground + 1], () =>
+            {
+                _ground = _ground == 1 ? -1 : _ground + 1;
+                Render();
+            }));
+            row.Add(Small(AreaConditions.AlertNames[_alert + 1], () =>
+            {
+                _alert = _alert == 1 ? -1 : _alert + 1;
+                Render();
+            }));
+            row.Add(Small("DETECT", () => Change(session =>
+                AreaRules.Detect(session, new AreaConditions(_urban, _light, _ground, _alert), SheetOf, Rules, _random)), primary: true));
+            _right.Add(row);
+        }
+
+        /// <summary>The TRS: a builder while none runs, the track with everyone's marker while one does.</summary>
+        private void RenderTrs()
+        {
+            var track = _session.Trs;
+            if (track == null)
+            {
+                _right.Add(Caption("TRS  ·  TARGET RANGE SYSTEM"));
+                var title = new TextField { value = _trsTitle, maxLength = 60 };
+                title.AddToClassList("sheet-input");
+                title.RegisterValueChangedCallback(change => _trsTitle = change.newValue);
+                _right.Add(title);
+                var skills = Gundog.Skills.ToList();
+                for (var index = 0; index < _trsRanges.Count; index++)
+                {
+                    var slot = index;
+                    var range = _trsRanges[slot];
+                    var row = Row();
+                    row.style.marginTop = 4;
+                    row.Add(Tag($"R-{_trsRanges.Count - slot}", "text-label"));
+                    var skill = new DropdownField(skills.Select(entry => entry.Name).ToList(),
+                        Math.Max(0, skills.FindIndex(entry => entry.SkillId == range.Skill)));
+                    skill.AddToClassList("sheet-dropdown");
+                    skill.style.width = 130;
+                    skill.style.marginLeft = 6;
+                    skill.RegisterValueChangedCallback(_ =>
+                        _trsRanges[slot] = (skills[Math.Max(0, skill.index)].SkillId, _trsRanges[slot].Modifier, _trsRanges[slot].Cells));
+                    row.Add(skill);
+                    row.Add(Step("−", () =>
+                    {
+                        _trsRanges[slot] = (_trsRanges[slot].Skill, _trsRanges[slot].Modifier - 10, _trsRanges[slot].Cells);
+                        Render();
+                    }));
+                    row.Add(Tag(range.Modifier.ToString("+0;-0;±0"), "skill-level"));
+                    row.Add(Step("+", () =>
+                    {
+                        _trsRanges[slot] = (_trsRanges[slot].Skill, _trsRanges[slot].Modifier + 10, _trsRanges[slot].Cells);
+                        Render();
+                    }));
+                    row.Add(Step(range.Cells.ToString(), () =>
+                    {
+                        _trsRanges[slot] = (_trsRanges[slot].Skill, _trsRanges[slot].Modifier, _trsRanges[slot].Cells == 4 ? 5 : 4);
+                        Render();
+                    }));
+                    _right.Add(row);
+                }
+
+                var start = Row();
+                start.style.marginTop = 6;
+                start.Add(Tag("LIMIT", "text-label"));
+                start.Add(Step("−", () =>
+                {
+                    _trsLimit = Math.Max(1, _trsLimit - 1);
+                    Render();
+                }));
+                start.Add(Tag(_trsLimit.ToString(), "stepper-value"));
+                start.Add(Step("+", () =>
+                {
+                    _trsLimit = Math.Min(10, _trsLimit + 1);
+                    Render();
+                }));
+                start.Add(new VisualElement { style = { flexGrow = 1 } });
+                start.Add(Small("START TRS", () => Change(session => TrsRules.Start(session,
+                    string.IsNullOrWhiteSpace(_trsTitle) ? "TRS" : _trsTitle.Trim(),
+                    _trsRanges.Select(range => new TrsRange(range.Skill, range.Modifier, range.Cells)), _trsLimit)), primary: true));
+                _right.Add(start);
+                return;
+            }
+
+            _right.Add(Caption($"TRS  ·  {track.Title.ToUpperInvariant()}  ·  LIMIT {track.Elapsed}/{track.Limit}"));
+            for (var index = 0; index < track.Ranges.Count; index++)
+            {
+                var range = track.Ranges[index];
+                var row = Row();
+                row.style.marginBottom = 3;
+                row.Add(Tag($"{TrsRules.RangeName(track, index)}  {Gundog.FindSkill(range.Skill).Name} {range.Modifier:+0;-0;±0}", "trs-label"));
+                for (var cell = 0; cell < range.Cells; cell++)
+                {
+                    var box = new VisualElement();
+                    box.AddToClassList("trs-cell");
+                    var here = track.Runners.Where(runner => !runner.Done && runner.Range == index && runner.Cell == cell)
+                        .Select(runner => Initials(_session.Token(runner.TokenId).Name)).ToList();
+                    if (here.Count > 0)
+                    {
+                        box.AddToClassList("trs-cell-on");
+                        box.Add(Tag(string.Join(" ", here), "trs-marker"));
+                    }
+
+                    row.Add(box);
+                }
+
+                _right.Add(row);
+            }
+
+            foreach (var runner in track.Runners)
+            {
+                var token = _session.Tokens.FirstOrDefault(entry => entry.TokenId == runner.TokenId);
+                if (token == null)
+                {
+                    continue;
+                }
+
+                var row = Row();
+                row.Add(Tag(token.Name, "palette-name"));
+                row.Add(new VisualElement { style = { flexGrow = 1 } });
+                if (runner.Done)
+                {
+                    row.Add(Tag("CLEAR", "text-accent"));
+                }
+                else if (runner.Stopped || track.TimeUp || token.Out)
+                {
+                    row.Add(Tag("STOPPED", "text-label"));
+                }
+                else
+                {
+                    var id = runner.TokenId;
+                    row.Add(Small(runner.Rolls > 0 ? $"ROLL (−{10 * runner.Rolls})" : "ROLL",
+                        () => Change(session => TrsRules.Roll(session, id, SheetOf, Rules, _random))));
+                }
+
+                _right.Add(row);
+            }
+
+            var actions = Row();
+            actions.style.marginTop = 6;
+            if (!track.TimeUp)
+            {
+                actions.Add(Small("NEXT LIMIT", () => Change(TrsRules.NextLimit), primary: true));
+            }
+
+            actions.Add(Small("END TRS", () => Change(TrsRules.End)));
+            _right.Add(actions);
         }
 
         private Button Flag(string text, bool on, Func<SessionToken> toggled)
@@ -755,7 +1048,56 @@ namespace Safehouse.UI
                 _right.Add(Award("XP", entry.Xp, 1, value => _settle[id] = (_settle[id].Status, value, _settle[id].Roubles)));
                 _right.Add(Award("ROUBLES", entry.Roubles, 5000,
                     value => _settle[id] = (_settle[id].Status, _settle[id].Xp, value)));
+                if (!_rewards.ContainsKey(id))
+                {
+                    _rewards[id] = new List<string>();
+                }
+
+                foreach (var itemId in _rewards[id].ToList())
+                {
+                    var given = Row();
+                    var item = itemId;
+                    given.Add(Step("×", () =>
+                    {
+                        _rewards[id].Remove(item);
+                        Render();
+                    }));
+                    given.Add(Tag(Catalog.TryGetValue(item, out var definition) ? definition.Name : item, "palette-name"));
+                    _right.Add(given);
+                }
+
+                var matches = _itemSearch.Trim().Length < 2
+                    ? new List<ItemDefinition>()
+                    : Catalog.Values.Where(definition => definition.Name.IndexOf(_itemSearch.Trim(),
+                            StringComparison.OrdinalIgnoreCase) >= 0)
+                        .OrderBy(definition => definition.Name.Length).Take(30).ToList();
+                if (matches.Count > 0)
+                {
+                    var give = Row();
+                    var pick = new DropdownField(matches.Select(definition =>
+                        $"{definition.Name}  ({definition.Width}×{definition.Height})").ToList(), 0);
+                    pick.AddToClassList("sheet-dropdown");
+                    pick.style.width = 230;
+                    give.Add(pick);
+                    give.Add(Small("GIVE", () =>
+                    {
+                        _rewards[id].Add(matches[Math.Max(0, pick.index)].ItemId);
+                        Render();
+                    }));
+                    _right.Add(give);
+                }
             }
+
+            _right.Add(Caption("FIND AN ITEM TO GIVE"));
+            var search = new TextField { value = _itemSearch, maxLength = 40 };
+            search.AddToClassList("sheet-input");
+            search.RegisterCallback<FocusOutEvent>(_ =>
+            {
+                _itemSearch = search.value;
+                Render();
+            });
+            _right.Add(search);
+            _right.Add(Muted("Type part of a name and click away; a GIVE picker appears under each character."));
 
             var actions = Row();
             actions.style.marginTop = 12;
@@ -809,7 +1151,8 @@ namespace Safehouse.UI
                     var choice = _settle.TryGetValue(token.TokenId, out var entry)
                         ? entry
                         : (Status: token.Out ? CharacterSheet.Downed : CharacterSheet.Active, Xp: 0, Roubles: 0);
-                    var after = GmRules.Settle(profile, token, choice.Status, choice.Xp, choice.Roubles);
+                    var items = _rewards.TryGetValue(token.TokenId, out var rewards) ? rewards : new List<string>();
+                    var after = GmRules.Settle(profile, token, choice.Status, choice.Xp, choice.Roubles, items, Catalog);
                     if (session.Profile.ProfileId == after.ProfileId)
                     {
                         session.Commit(after);
@@ -819,7 +1162,8 @@ namespace Safehouse.UI
                         session.Repository.Save(after);
                     }
 
-                    settled.Add($"{after.DisplayName}: {choice.Status}, +{choice.Xp} XP, +{choice.Roubles:N0} roubles.");
+                    settled.Add($"{after.DisplayName}: {choice.Status}, +{choice.Xp} XP, +{choice.Roubles:N0} roubles" +
+                        (items.Count > 0 ? ", " + string.Join(", ", items.Select(item => Catalog[item].Name)) : "") + ".");
                 }
 
                 var closed = _session.With(closed: true, log: _session.Log.Concat(new[] { "— Session settled —" }).Concat(settled));
@@ -827,6 +1171,7 @@ namespace Safehouse.UI
                 _session = closed;
                 _settling = false;
                 _settle.Clear();
+                _rewards.Clear();
                 LoadProfiles();
                 Say("Settled. The characters are updated.");
             }

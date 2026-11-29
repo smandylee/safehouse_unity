@@ -10,7 +10,7 @@ using Safehouse.Core;
 
 namespace Safehouse.Data
 {
-    /// <summary>GM sessions as JSON (schema 1): board, terrain, tokens, round and log.</summary>
+    /// <summary>GM sessions as JSON (schema 2): board, terrain, tokens, round and log. Schema 1 files still load.</summary>
     public static class GmSessionSerializer
     {
         public static JObject ToJson(GmSession session) => new JObject
@@ -22,7 +22,7 @@ namespace Safehouse.Data
             ["height"] = session.Height,
             ["scale"] = session.Scale,
             ["terrain"] = new JObject(session.Terrain.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                .Select(pair => new JProperty(pair.Key, pair.Value == CellTerrain.Wall ? "wall" : "cover"))),
+                .Select(pair => new JProperty(pair.Key, TerrainName(pair.Value)))),
             ["tokens"] = new JArray(session.Tokens.Select(token => new JObject
             {
                 ["token_id"] = token.TokenId,
@@ -45,21 +45,88 @@ namespace Safehouse.Data
                 ["unconscious"] = token.Unconscious,
                 ["dead"] = token.Dead,
                 ["lethal_passed"] = token.LethalPassed,
+                ["moving"] = token.Moving,
+                ["arts_used"] = new JArray(token.ArtsUsed),
             })),
             ["round"] = session.Round,
             ["log"] = new JArray(session.Log),
             ["closed"] = session.Closed,
+            ["notes"] = session.Notes,
+            ["background"] = session.Background == null ? JValue.CreateNull() : new JValue(session.Background),
+            ["trs"] = session.Trs == null ? (JToken)JValue.CreateNull() : new JObject
+            {
+                ["title"] = session.Trs.Title,
+                ["limit"] = session.Trs.Limit,
+                ["elapsed"] = session.Trs.Elapsed,
+                ["ranges"] = new JArray(session.Trs.Ranges.Select(range => new JObject
+                {
+                    ["skill"] = range.Skill,
+                    ["modifier"] = range.Modifier,
+                    ["cells"] = range.Cells,
+                })),
+                ["runners"] = new JArray(session.Trs.Runners.Select(runner => new JObject
+                {
+                    ["token_id"] = runner.TokenId,
+                    ["range"] = runner.Range,
+                    ["cell"] = runner.Cell,
+                    ["rolls"] = runner.Rolls,
+                    ["stopped"] = runner.Stopped,
+                    ["done"] = runner.Done,
+                })),
+            },
         };
+
+        private static string TerrainName(CellTerrain terrain)
+        {
+            switch (terrain)
+            {
+                case CellTerrain.Wall: return "wall";
+                case CellTerrain.Door: return "door";
+                case CellTerrain.OpenDoor: return "open_door";
+                case CellTerrain.Window: return "window";
+                default: return "cover";
+            }
+        }
+
+        private static CellTerrain TerrainOf(string name)
+        {
+            switch (name)
+            {
+                case "wall": return CellTerrain.Wall;
+                case "door": return CellTerrain.Door;
+                case "open_door": return CellTerrain.OpenDoor;
+                case "window": return CellTerrain.Window;
+                case "cover": return CellTerrain.Cover;
+                default: throw new ValidationException($"Unknown terrain: {name}.");
+            }
+        }
+
+        private static TrsTrack ReadTrs(JToken token)
+        {
+            if (!(token is JObject trs))
+            {
+                return null;
+            }
+
+            return new TrsTrack(trs.Value<string>("title"),
+                ((JArray)trs["ranges"]).Select(range => new TrsRange(range.Value<string>("skill"),
+                    range.Value<int>("modifier"), range.Value<int>("cells"))),
+                trs.Value<int>("limit"), trs.Value<int>("elapsed"),
+                ((JArray)trs["runners"]).Select(runner => new TrsRunner(runner.Value<string>("token_id"),
+                    runner.Value<int>("range"), runner.Value<int>("cell"), runner.Value<int>("rolls"),
+                    runner.Value<bool>("stopped"), runner.Value<bool>("done"))));
+        }
 
         public static GmSession FromJson(JObject raw)
         {
-            if (raw.Value<int?>("schema_version") != GmSession.SchemaVersion)
+            var version = raw.Value<int?>("schema_version");
+            if (version == null || version < 1 || version > GmSession.SchemaVersion)
             {
-                throw new ValidationException($"Session file must contain schema_version {GmSession.SchemaVersion}.");
+                throw new ValidationException($"Session file must contain schema_version 1 to {GmSession.SchemaVersion}.");
             }
 
             var terrain = ((JObject)raw["terrain"]).Properties().ToDictionary(property => property.Name,
-                property => property.Value.Value<string>() == "wall" ? CellTerrain.Wall : CellTerrain.Cover);
+                property => TerrainOf(property.Value.Value<string>()));
             var tokens = ((JArray)raw["tokens"]).Select(entry =>
             {
                 var token = (JObject)entry;
@@ -70,11 +137,15 @@ namespace Safehouse.Data
                     token.Value<int>("max_durability"), token.Value<int>("light_wound"),
                     token.Value<int>("serious_wound"), token.Value<int>("shock"),
                     ((JArray)token["bleeds"]).Select(dice => dice.Value<string>()), token.Value<bool>("dazed"),
-                    token.Value<bool>("unconscious"), token.Value<bool>("dead"), token.Value<bool>("lethal_passed"));
+                    token.Value<bool>("unconscious"), token.Value<bool>("dead"), token.Value<bool>("lethal_passed"),
+                    token.Value<string>("moving"),
+                    token["arts_used"] is JArray arts ? arts.Select(art => art.Value<string>()) : null);
             });
             return new GmSession(raw.Value<string>("session_id"), raw.Value<string>("title"), raw.Value<int>("width"),
                 raw.Value<int>("height"), raw.Value<int>("scale"), terrain, tokens, raw.Value<int>("round"),
-                ((JArray)raw["log"]).Select(line => line.Value<string>()), raw.Value<bool>("closed"));
+                ((JArray)raw["log"]).Select(line => line.Value<string>()), raw.Value<bool>("closed"),
+                raw["background"] == null || raw["background"].Type == JTokenType.Null ? null : raw.Value<string>("background"),
+                ReadTrs(raw["trs"]), raw.Value<string>("notes"));
         }
 
         public static byte[] Serialize(GmSession session) =>

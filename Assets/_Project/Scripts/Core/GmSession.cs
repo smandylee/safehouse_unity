@@ -12,6 +12,15 @@ namespace Safehouse.Core
         Open,
         Wall,
         Cover,
+
+        /// <summary>A closed door: blocks movement and sight until the GM opens it.</summary>
+        Door,
+
+        /// <summary>An open door: passable, no cover.</summary>
+        OpenDoor,
+
+        /// <summary>A window: no passing through, but it can be seen and shot through, and covers whoever is behind it.</summary>
+        Window,
     }
 
     /// <summary>How a token moves this round (rulebook p125).</summary>
@@ -35,8 +44,16 @@ namespace Safehouse.Core
         public SessionToken(string tokenId, string name, string side, string profileId, int npcLevel,
             string weaponClass, string caliber, int armorClass, int x, int y, int durability, int maxDurability,
             int lightWound = 0, int seriousWound = 0, int shock = 0, IEnumerable<string> bleeds = null,
-            bool dazed = false, bool unconscious = false, bool dead = false, bool lethalPassed = false)
+            bool dazed = false, bool unconscious = false, bool dead = false, bool lethalPassed = false,
+            string moving = null, IEnumerable<string> artsUsed = null)
         {
+            Moving = string.IsNullOrEmpty(moving) ? GmRules.Still : moving;
+            if (!GmRules.MoveNames.Contains(Moving))
+            {
+                throw new ValidationException("A token moves carefully, normally, at full speed, or not at all.");
+            }
+
+            ArtsUsed = (artsUsed ?? Enumerable.Empty<string>()).Distinct().OrderBy(key => key, StringComparer.Ordinal).ToList();
             TokenId = Validate.Identifier(tokenId, "token_id", instance: true);
             Name = Validate.Text(name, "Token name", CharacterSheet.MaxNameLength);
             if (side != Party && side != Enemy)
@@ -95,6 +112,12 @@ namespace Safehouse.Core
         public bool Dead { get; }
         public bool LethalPassed { get; }
 
+        /// <summary>How the token moved this round: "still", "careful", "normal" or "full" (rulebook p125).</summary>
+        public string Moving { get; }
+
+        /// <summary>Arts (<see cref="GundogArtPick.Key"/>) the GM has marked as spent this mission.</summary>
+        public IReadOnlyList<string> ArtsUsed { get; }
+
         public bool IsPc => ProfileId != null;
         public bool Out => Dead || Unconscious;
 
@@ -105,14 +128,15 @@ namespace Safehouse.Core
             int? durability = null, int? maxDurability = null, int? lightWound = null, int? seriousWound = null,
             int? shock = null, IEnumerable<string> bleeds = null, bool? dazed = null, bool? unconscious = null,
             bool? dead = null, bool? lethalPassed = null, string weaponClass = null, string caliber = null,
-            int? armorClass = null, bool clearWeapon = false)
+            int? armorClass = null, bool clearWeapon = false, string moving = null, IEnumerable<string> artsUsed = null)
         {
             var max = maxDurability ?? MaxDurability;
             return new SessionToken(TokenId, name ?? Name, side ?? Side, ProfileId, NpcLevel,
                 clearWeapon ? null : weaponClass ?? WeaponClass, clearWeapon ? null : caliber ?? Caliber,
                 armorClass ?? ArmorClass, x ?? X, y ?? Y, Math.Min(max, durability ?? Durability), max,
                 lightWound ?? LightWound, seriousWound ?? SeriousWound, shock ?? Shock, bleeds ?? Bleeds,
-                dazed ?? Dazed, unconscious ?? Unconscious, dead ?? Dead, lethalPassed ?? LethalPassed);
+                dazed ?? Dazed, unconscious ?? Unconscious, dead ?? Dead, lethalPassed ?? LethalPassed,
+                moving ?? Moving, artsUsed ?? ArtsUsed);
         }
     }
 
@@ -123,20 +147,27 @@ namespace Safehouse.Core
     /// </summary>
     public sealed class GmSession
     {
-        public const int SchemaVersion = 1;
+        public const int SchemaVersion = 5;
         public const int MaxSize = 60;
         public const int MaxTokens = 60;
         public const int MaxLog = 400;
 
         public GmSession(string sessionId, string title, int width, int height, int scale,
             IReadOnlyDictionary<string, CellTerrain> terrain, IEnumerable<SessionToken> tokens, int round,
-            IEnumerable<string> log, bool closed)
+            IEnumerable<string> log, bool closed, string background = null, TrsTrack trs = null, string notes = null)
         {
+            Trs = trs;
+            Notes = notes ?? "";
+            if (Notes.Length > 4000)
+            {
+                throw new ValidationException("GM notes are limited to 4000 characters.");
+            }
+            Background = string.IsNullOrEmpty(background) ? null : Validate.Identifier(background, "background map");
             SessionId = Validate.Identifier(sessionId, "session_id", instance: true);
             Title = Validate.Text(title, "Session title", 60);
             Width = Validate.Integer(width, "Board width", 4, MaxSize);
             Height = Validate.Integer(height, "Board height", 4, MaxSize);
-            Scale = Validate.Integer(scale, "Square size", 1, 4);
+            Scale = scale == AreaScale ? scale : Validate.Integer(scale, "Square size", 1, 4);
             Terrain = (terrain ?? new Dictionary<string, CellTerrain>())
                 .Where(pair => pair.Value != CellTerrain.Open)
                 .ToDictionary(pair => pair.Key, pair => pair.Value);
@@ -178,6 +209,20 @@ namespace Safehouse.Core
         /// <summary>Settled: the characters have been updated and the session is read-only.</summary>
         public bool Closed { get; }
 
+        /// <summary>The map whose picture lies under the grid (a maps.json id), or null for a bare grid.</summary>
+        public string Background { get; }
+
+        /// <summary>The TRS track in play, or null.</summary>
+        public TrsTrack Trs { get; }
+
+        /// <summary>The GM's notes for the scene: what is here, who says what, what happens next.</summary>
+        public string Notes { get; }
+
+        /// <summary>Metres per square of an area map (rulebook p128): 100.</summary>
+        public const int AreaScale = 100;
+
+        public bool IsArea => Scale == AreaScale;
+
         public bool Inside(int x, int y) => x >= 0 && y >= 0 && x < Width && y < Height;
 
         public CellTerrain TerrainAt(int x, int y) =>
@@ -191,9 +236,11 @@ namespace Safehouse.Core
 
         public GmSession With(string title = null, IReadOnlyDictionary<string, CellTerrain> terrain = null,
             IEnumerable<SessionToken> tokens = null, int? round = null, IEnumerable<string> log = null,
-            bool? closed = null) =>
+            bool? closed = null, string background = null, TrsTrack trs = null, bool clearTrs = false,
+            string notes = null) =>
             new GmSession(SessionId, title ?? Title, Width, Height, Scale, terrain ?? Terrain, tokens ?? Tokens,
-                round ?? Round, log ?? Log, closed ?? Closed);
+                round ?? Round, log ?? Log, closed ?? Closed, background == null ? Background : background,
+                clearTrs ? null : trs ?? Trs, notes ?? Notes);
 
         /// <summary>A copy with the token replaced (by id) and these lines added to the log.</summary>
         public GmSession Replace(SessionToken token, IEnumerable<string> lines = null) =>
@@ -229,6 +276,134 @@ namespace Safehouse.Core
     /// </summary>
     public static class GmRules
     {
+        public const string Still = "still";
+        public const string Careful = "careful";
+        public const string Normal = "normal";
+        public const string Full = "full";
+
+        public static readonly IReadOnlyList<string> MoveNames = new[] { Still, Careful, Normal, Full };
+
+        /// <summary>The squares a straight line between two squares passes through, ends excluded (Bresenham).</summary>
+        public static IReadOnlyList<(int X, int Y)> Line(int x0, int y0, int x1, int y1)
+        {
+            var cells = new List<(int, int)>();
+            int dx = Math.Abs(x1 - x0), dy = -Math.Abs(y1 - y0);
+            int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+            int error = dx + dy, x = x0, y = y0;
+            while (!(x == x1 && y == y1))
+            {
+                var twice = 2 * error;
+                if (twice >= dy)
+                {
+                    error += dy;
+                    x += sx;
+                }
+
+                if (twice <= dx)
+                {
+                    error += dx;
+                    y += sy;
+                }
+
+                if (x == x1 && y == y1)
+                {
+                    break;
+                }
+
+                cells.Add((x, y));
+            }
+
+            return cells;
+        }
+
+        /// <summary>Whether no wall stands on the straight line between two tokens.</summary>
+        public static bool LineOfSight(GmSession session, SessionToken from, SessionToken to) =>
+            Line(from.X, from.Y, to.X, to.Y).All(cell =>
+                session.TerrainAt(cell.X, cell.Y) != CellTerrain.Wall && session.TerrainAt(cell.X, cell.Y) != CellTerrain.Door);
+
+        /// <summary>
+        /// The target is in cover (−20% to hit it, p142) when it stands in a cover square or the last square
+        /// before it on the line of fire is one.
+        /// </summary>
+        public static bool InCover(GmSession session, SessionToken from, SessionToken to)
+        {
+            if (session.TerrainAt(to.X, to.Y) == CellTerrain.Cover)
+            {
+                return true;
+            }
+
+            var line = Line(from.X, from.Y, to.X, to.Y);
+            if (line.Count == 0)
+            {
+                return false;
+            }
+
+            var before = session.TerrainAt(line[line.Count - 1].X, line[line.Count - 1].Y);
+            return before == CellTerrain.Cover || before == CellTerrain.Window;
+        }
+
+        /// <summary>Every check of a token that moved this round: careful ±0, normal −20, full −60 (p125).</summary>
+        public static int MovePenalty(SessionToken token) =>
+            token.Moving == Normal ? 20 : token.Moving == Full ? 60 : 0;
+
+        /// <summary>Attacks on a token that made a full move this round are −20% (p125).</summary>
+        public static int MovingTargetPenalty(SessionToken token) => token.Moving == Full ? 20 : 0;
+
+        /// <summary>
+        /// Moves a token. In round 0 (setting the table) it is simply placed. Once rounds run, the distance decides
+        /// the move method - careful, normal or full by the token's move power - and a move past a full move is
+        /// refused, as is ending on a wall or another token.
+        /// </summary>
+        public static GmSession MoveToken(GmSession session, string tokenId, int x, int y, int movePower)
+        {
+            var token = session.Token(tokenId);
+            if (!session.Inside(x, y))
+            {
+                throw new ValidationException("That square is off the board.");
+            }
+
+            var ground = session.TerrainAt(x, y);
+            if (ground == CellTerrain.Wall || ground == CellTerrain.Door || ground == CellTerrain.Window)
+            {
+                throw new ValidationException(ground == CellTerrain.Wall ? "That square is a wall."
+                    : ground == CellTerrain.Door ? "That door is closed." : "Nobody stands in a window.");
+            }
+
+            if (session.TokenAt(x, y) != null)
+            {
+                throw new ValidationException("Another token stands there.");
+            }
+
+            var squares = Math.Abs(token.X - x) + Math.Abs(token.Y - y);
+            if (session.Round == 0 || session.IsArea)
+            {
+                return session.Replace(token.With(x: x, y: y), new[]
+                {
+                    session.IsArea ? $"{token.Name} moves {squares} area square(s) ({squares * 100} m)." : $"{token.Name} is placed.",
+                });
+            }
+
+            if (token.Out || token.Dazed)
+            {
+                throw new ValidationException($"{token.Name} cannot move.");
+            }
+
+            var method = squares <= MoveSquares(session, movePower, MoveMethod.Careful) ? Careful
+                : squares <= MoveSquares(session, movePower, MoveMethod.Normal) ? Normal
+                : squares <= MoveSquares(session, movePower, MoveMethod.Full) ? Full
+                : null;
+            if (method == null)
+            {
+                throw new ValidationException(
+                    $"Too far: {squares} squares, a full move reaches {MoveSquares(session, movePower, MoveMethod.Full)}.");
+            }
+
+            // A second move in the same round counts as the faster of the two.
+            var order = MoveNames.ToList();
+            var faster = order.IndexOf(token.Moving) > order.IndexOf(method) ? token.Moving : method;
+            return session.Replace(token.With(x: x, y: y, moving: faster),
+                new[] { $"{token.Name} moves {squares} squares ({squares * session.Scale} m), a {faster} move." });
+        }
         private static readonly Regex DiceExpression =
             new Regex(@"^\s*(\d{1,2})\s*[dD]\s*(\d{1,3})\s*([+-]\s*\d{1,3})?\s*$", RegexOptions.Compiled);
 
@@ -432,9 +607,10 @@ namespace Safehouse.Core
         public static (DualRoll Roll, string Line) Check(SessionToken token, PaletteEntry entry, int modifier,
             PythonRandom random)
         {
-            var rate = entry.Rate - token.ConditionMinus + modifier;
+            var rate = entry.Rate - token.ConditionMinus - MovePenalty(token) + modifier;
             var roll = DualRoll.Roll(rate, entry.Level, random);
-            var extra = (modifier != 0 ? $" (GM {modifier:+0;-0})" : "") + (token.ConditionMinus > 0 ? $" (cond −{token.ConditionMinus})" : "");
+            var extra = (modifier != 0 ? $" (GM {modifier:+0;-0})" : "") + (token.ConditionMinus > 0 ? $" (cond −{token.ConditionMinus})" : "")
+                + (MovePenalty(token) > 0 ? $" ({token.Moving} move −{MovePenalty(token)})" : "");
             return (roll, Describe(token.Name, entry.Label + extra, rate, roll));
         }
 
@@ -464,11 +640,17 @@ namespace Safehouse.Core
             var lines = new List<string>();
             var meters = Meters(session, attacker, target);
             var skill = AttackSkill(attacker, sheets(attacker), rules);
-            var cover = session.TerrainAt(target.X, target.Y) == CellTerrain.Cover ? 20 : 0;
+            if (!LineOfSight(session, attacker, target))
+            {
+                throw new ValidationException($"A wall blocks the line between {attacker.Name} and {target.Name}.");
+            }
+
+            var cover = InCover(session, attacker, target) ? 20 : 0;
+            var moving = MovePenalty(attacker) + MovingTargetPenalty(target);
             var weapon = Weapon(attacker, rules);
             if (weapon == null)
             {
-                return Strike(session, attacker, target, skill, modifier, rules, random, lines);
+                return Strike(session, attacker, target, skill, modifier - moving, rules, random, lines);
             }
 
             var band = Band(meters);
@@ -483,12 +665,14 @@ namespace Safehouse.Core
             var cartridge = rules.Cartridge(attacker.Caliber ?? "");
             var armor = rules.Armor(target.ArmorClass);
             lines.Add($"{attacker.Name} fires on {target.Name} at {meters} m ({BandName(band)}, {weapon.Mode})" +
-                (cover > 0 ? ", target in cover" : "") + ".");
+                (cover > 0 ? ", target in cover" : "") +
+                (MovePenalty(attacker) > 0 ? $", after a {attacker.Moving} move" : "") +
+                (MovingTargetPenalty(target) > 0 ? ", target running" : "") + ".");
             int hits = 0, crits = 0;
             var penetrated = false;
             foreach (var shot in mode.Shots)
             {
-                var rate = skill.Rate + rangeMod.Value + shot - attacker.ConditionMinus - cover + modifier;
+                var rate = skill.Rate + rangeMod.Value + shot - attacker.ConditionMinus - cover - moving + modifier;
                 var roll = DualRoll.Roll(rate, skill.Level, random);
                 lines.Add("  " + Describe(attacker.Name, "shot", rate, roll));
                 if (roll.Fumble)
@@ -760,7 +944,7 @@ namespace Safehouse.Core
             var tokens = new List<SessionToken>();
             foreach (var token in session.Tokens)
             {
-                var body = token.With(lightWound: 0, shock: 0);
+                var body = token.With(lightWound: 0, shock: 0, moving: Still);
                 if (body.Dead)
                 {
                     tokens.Add(body);
@@ -890,7 +1074,30 @@ namespace Safehouse.Core
         /// token's durability, bleeding as a condition, the status the GM chooses (active brings a downed character
         /// back with at least 1 in head and thorax; downed leaves the thorax at 0), and XP and roubles awarded.
         /// </summary>
-        public static Profile Settle(Profile profile, SessionToken token, string status, int xp, int roubles)
+        public static Profile Settle(Profile profile, SessionToken token, string status, int xp, int roubles,
+            IEnumerable<string> itemIds = null, IReadOnlyDictionary<string, ItemDefinition> catalog = null)
+        {
+            var settled = SettleBody(profile, token, status, xp, roubles);
+            var stash = settled.Stash;
+            foreach (var itemId in itemIds ?? Enumerable.Empty<string>())
+            {
+                if (catalog == null || !catalog.ContainsKey(itemId))
+                {
+                    throw new ValidationException($"Unknown item: {itemId}.");
+                }
+
+                var spot = PlacementRules.FirstFit(stash, catalog, itemId)
+                    ?? throw new ValidationException($"{profile.DisplayName}'s stash has no room for {catalog[itemId].Name}.");
+                stash = stash.With(stash.Stash.Concat(new[]
+                {
+                    ItemInstance.Create(Guid.NewGuid().ToString("N"), itemId, spot.X, spot.Y, spot.Rotation),
+                }));
+            }
+
+            return stash == settled.Stash ? settled : settled.With(stash: stash);
+        }
+
+        private static Profile SettleBody(Profile profile, SessionToken token, string status, int xp, int roubles)
         {
             if (status != CharacterSheet.Active && status != CharacterSheet.Downed)
             {
