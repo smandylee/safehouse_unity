@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Newtonsoft.Json.Linq;
-using UnityEngine;
 
 namespace Safehouse.Data
 {
@@ -72,7 +71,16 @@ namespace Safehouse.Data
         /// hand-editable JSON, exactly like the Python build's data/ folder. Resources would bake
         /// them into the player and take away that property.
         /// </summary>
-        public static string RootPath => Path.Combine(Application.streamingAssetsPath, "data");
+        public static string RootPath => RootOverride ?? DefaultRoot;
+
+        /// <summary>Somewhere else to read the data from: the server points this at its own copy.</summary>
+        public static string RootOverride { get; set; }
+
+#if UNITY_5_3_OR_NEWER
+        private static string DefaultRoot => Path.Combine(UnityEngine.Application.streamingAssetsPath, "data");
+#else
+        private static string DefaultRoot => Path.Combine(AppContext.BaseDirectory, "data");
+#endif
 
         public static string PathFor(string name) => Path.Combine(RootPath, name + ".json");
 

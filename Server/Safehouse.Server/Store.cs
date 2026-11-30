@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Data.Sqlite;
@@ -147,6 +148,13 @@ INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', '1');");
             return row.Read() ? (row.GetInt64(0), row.GetString(1)) : null;
         }
 
+        public string Name(long user)
+        {
+            using var db = Open();
+            using var read = Command(db, "SELECT name FROM users WHERE id = $u", ("$u", user));
+            return read.ExecuteScalar() as string ?? "?";
+        }
+
         public void SignOut(string token)
         {
             using var db = Open();
@@ -179,6 +187,32 @@ INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', '1');");
                 ("$u", user), ("$p", path));
             using var row = read.ExecuteReader();
             return row.Read() ? ((byte[])row[0], row.GetInt64(1)) : null;
+        }
+
+        /// <summary>The player whose live copy of the file this is (ids are random, so at most one), or null.</summary>
+        public long? Owner(string path)
+        {
+            using var db = Open();
+            using var read = Command(db, "SELECT user_id FROM documents WHERE path = $p AND deleted = 0 LIMIT 1", ("$p", path));
+            var value = read.ExecuteScalar();
+            return value == null ? null : (long)value;
+        }
+
+        /// <summary>
+        /// Writes a file whatever its revision: for the server's own writes (a live table saving its session, a
+        /// character brought to the table). The owner's next sync downloads it, or just records it if the bytes match.
+        /// </summary>
+        public long Overwrite(long user, string path, byte[] content)
+        {
+            for (var attempt = 0; ; attempt++)
+            {
+                var current = Files(user).FirstOrDefault(file => file.Path == path)?.Revision ?? 0;
+                var (written, revision) = Write(user, path, content, current);
+                if (written || attempt >= 3)
+                {
+                    return revision;
+                }
+            }
         }
 
         /// <summary>

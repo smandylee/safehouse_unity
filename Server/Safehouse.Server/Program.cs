@@ -27,6 +27,7 @@ namespace Safehouse.Server
     ///   GET    /api/files/{path}                → the bytes; header X-Revision
     ///   PUT    /api/files/{path}?base=N         bytes → { revision }, 409 { revision } if N is not current
     ///   DELETE /api/files/{path}?base=N         → { revision }, 409 likewise
+    ///   GET    /api/table                       WebSocket: the live GM table (TableProtocol)
     /// Every /api/files call needs "Authorization: Bearer {token}".
     /// </summary>
     public static class Program
@@ -42,7 +43,10 @@ namespace Safehouse.Server
             var database = builder.Configuration["Database"] ?? "safehouse.db";
             var store = new Store(Path.GetFullPath(database, builder.Environment.ContentRootPath));
             builder.Services.AddSingleton(store);
+            var catalog = CatalogLoader.Load();
+            var tables = new TableHub(store, GearLoader.Load(catalog), CombatLoader.Load().Rulebook);
             var app = builder.Build();
+            app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
 
             app.MapGet("/api/health", () => Results.Json(new { protocol = CloudProtocol.Version, server = "safehouse" }));
 
@@ -171,6 +175,26 @@ namespace Safehouse.Server
                 return CloudProtocol.IsSyncable(path)
                     ? Written(store.Write(user.Value.Id, path, null, @base ?? 0))
                     : Problem(400, "Not a file that syncs.");
+            });
+
+            // The live table: a WebSocket per game, signed in like the files API (see TableHub, TableProtocol).
+            app.Map("/api/table", async (HttpContext context) =>
+            {
+                var user = store.Who(Bearer(context.Request));
+                if (user == null)
+                {
+                    context.Response.StatusCode = 401;
+                    return;
+                }
+
+                if (!context.WebSockets.IsWebSocketRequest)
+                {
+                    context.Response.StatusCode = 400;
+                    return;
+                }
+
+                using var socket = await context.WebSockets.AcceptWebSocketAsync();
+                await tables.Serve(socket, user.Value.Id, user.Value.Name, context.RequestAborted);
             });
 
             app.Run();

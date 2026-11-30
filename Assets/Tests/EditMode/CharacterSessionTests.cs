@@ -65,7 +65,7 @@ namespace Safehouse.Tests
             Assert.AreEqual(SampleCharacter.Name, session.Profile.DisplayName);
             Assert.Greater(session.Profile.Stash.Stash.Count, 0);
             Assert.AreEqual((10, 20), (session.Profile.Stash.StashWidth, session.Profile.Stash.StashHeight));
-            Assert.IsTrue(session.Repository.Exists(SampleCharacter.ProfileId), "it is a real, saved character");
+            Assert.IsTrue(session.Repository.Exists(session.Profile.ProfileId), "it is a real, saved character");
             Assert.IsTrue(session.AccountRepository.Exists, "a default account is created with the first character");
             Assert.AreEqual(1, session.Account.CharacterOrder.Count);
             Assert.AreEqual(session.Profile.ProfileId, session.Account.CharacterOrder[0]);

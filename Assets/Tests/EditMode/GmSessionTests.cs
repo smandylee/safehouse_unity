@@ -338,6 +338,35 @@ namespace Safehouse.Tests
         }
 
         [Test]
+        public void PlayersSeeNoSecretsAndActOnlyWithTheirOwnTokens()
+        {
+            var mine = GmRules.Npc(NewId(), "Mine", 3, "assault-rifle", "Caliber556x45NATO", 0, 20, 0, 0, SessionToken.Party);
+            var theirs = GmRules.Npc(NewId(), "Theirs", 3, null, null, 0, 20, 0, 0, SessionToken.Enemy).With(x: 6, y: 0);
+            var table = GmChat.Say(Table(mine, theirs), null, "S1D100<=50", NoSheet, Rules, PythonRandom.Seed(1)).With(notes: "the vault code is 1234");
+            var own = new HashSet<string> { mine.TokenId };
+            var random = PythonRandom.Seed(2);
+
+            var seen = GmTable.ForPlayers(table);
+            Assert.IsTrue(table.Log.Any(line => line.StartsWith(GmChat.SecretMark)));
+            Assert.IsFalse(seen.Log.Any(line => line.StartsWith(GmChat.SecretMark)), "no secret rolls");
+            Assert.AreEqual("", seen.Notes, "no GM notes");
+
+            var moved = GmTable.Play(table, new TableCommand(TableCommand.Move, mine.TokenId, x: 2, y: 0), own, NoSheet, Rules, random);
+            Assert.AreEqual(2, moved.Token(mine.TokenId).X);
+            Assert.AreEqual("Mine: Ready.", GmTable.Play(table, new TableCommand(TableCommand.Say, mine.TokenId, text: "Ready."),
+                own, NoSheet, Rules, random).Log.Last());
+            Assert.Greater(GmTable.Play(table, new TableCommand(TableCommand.Attack, mine.TokenId, targetId: theirs.TokenId),
+                own, NoSheet, Rules, random).Log.Count, table.Log.Count);
+
+            Assert.Throws<ValidationException>(() => GmTable.Play(table,
+                new TableCommand(TableCommand.Move, theirs.TokenId, x: 5, y: 5), own, NoSheet, Rules, random), "someone else's token");
+            Assert.Throws<ValidationException>(() => GmTable.Play(table,
+                new TableCommand(TableCommand.Check, mine.TokenId, label: "No such skill"), own, NoSheet, Rules, random));
+            Assert.Throws<ValidationException>(() => GmTable.Play(table.With(closed: true),
+                new TableCommand(TableCommand.Say, mine.TokenId, text: "hi"), own, NoSheet, Rules, random), "a settled table");
+        }
+
+        [Test]
         public void ASessionSurvivesASaveAndALoad()
         {
             var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "safehouse-gm-" + NewId());

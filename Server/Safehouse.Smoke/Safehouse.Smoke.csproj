@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A smoke test for a running Safehouse server: two accounts, a GM and a player at one live table.
+       It runs the game's own network code (CloudClient, TableClient, TableProtocol) outside Unity.
+       Usage: dotnet run, then the server address and a save file as arguments. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Assets\_Project\Scripts\Core\**\*.cs" Link="Shared\Core\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\..\Assets\_Project\Scripts\Data\Storage.cs;..\..\Assets\_Project\Scripts\Data\ProfileSerializer.cs;..\..\Assets\_Project\Scripts\Data\ProfileMigrations.cs;..\..\Assets\_Project\Scripts\Data\AccountSerializer.cs;..\..\Assets\_Project\Scripts\Data\ExpeditionSerializer.cs;..\..\Assets\_Project\Scripts\Data\GmSessionStore.cs;..\..\Assets\_Project\Scripts\Data\CloudProtocol.cs;..\..\Assets\_Project\Scripts\Data\CloudSync.cs;..\..\Assets\_Project\Scripts\Data\TableProtocol.cs;..\..\Assets\_Project\Scripts\Data\TableClient.cs;..\..\Assets\_Project\Scripts\Data\GameDataLoader.cs;..\..\Assets\_Project\Scripts\Data\CatalogLoader.cs;..\..\Assets\_Project\Scripts\Data\GearLoader.cs;..\..\Assets\_Project\Scripts\Data\CombatLoader.cs" Link="Shared\Data\%(Filename)%(Extension)" />
+    <None Include="..\..\Assets\StreamingAssets\data\*.json" Link="data\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+</Project>

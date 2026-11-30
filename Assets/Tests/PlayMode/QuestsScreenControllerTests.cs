@@ -64,6 +64,9 @@ namespace Safehouse.Tests
 
         private ProfileRepository Saves() => new ProfileRepository(_dataRoot, CatalogLoader.Load());
 
+        /// <summary>The sample character the game made in the empty test folder (its id is random).</summary>
+        private string SampleId => Saves().CharacterIds().Single();
+
         private (GearScreenController Gear, QuestsScreenController Quests) CreateScreens()
         {
 #if UNITY_EDITOR
@@ -162,7 +165,7 @@ namespace Safehouse.Tests
             var error = quests.TryTurnIn("prapor-debut");
 
             Assert.IsNull(error);
-            var after = Saves().Load(SampleCharacter.ProfileId);
+            var after = Saves().Load(SampleId);
             Assert.AreEqual(bandagesBefore - 3, after.Stash.Stash.Count(item => item.ItemId == "army-bandage"),
                 "exactly 3 bandages delivered, any the sample character already had are untouched");
             Assert.AreEqual(before.Money + 5000, after.Money);
@@ -183,7 +186,7 @@ namespace Safehouse.Tests
             var error = quests.TryTurnIn("prapor-shootout-package"); // requires prapor-debut first
 
             StringAssert.Contains("not available", error);
-            Assert.AreEqual(before.Money, Saves().Load(SampleCharacter.ProfileId).Money);
+            Assert.AreEqual(before.Money, Saves().Load(SampleId).Money);
             Assert.IsNotNull(gear);
         }
     }

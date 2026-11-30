@@ -21,6 +21,16 @@
     <Compile Include="..\..\Assets\_Project\Scripts\Data\ExpeditionSerializer.cs" Link="Shared\Data\ExpeditionSerializer.cs" />
     <Compile Include="..\..\Assets\_Project\Scripts\Data\GmSessionStore.cs" Link="Shared\Data\GmSessionStore.cs" />
     <Compile Include="..\..\Assets\_Project\Scripts\Data\CloudProtocol.cs" Link="Shared\Data\CloudProtocol.cs" />
+    <Compile Include="..\..\Assets\_Project\Scripts\Data\GameDataLoader.cs" Link="Shared\Data\GameDataLoader.cs" />
+    <Compile Include="..\..\Assets\_Project\Scripts\Data\CatalogLoader.cs" Link="Shared\Data\CatalogLoader.cs" />
+    <Compile Include="..\..\Assets\_Project\Scripts\Data\GearLoader.cs" Link="Shared\Data\GearLoader.cs" />
+    <Compile Include="..\..\Assets\_Project\Scripts\Data\CombatLoader.cs" Link="Shared\Data\CombatLoader.cs" />
+    <Compile Include="..\..\Assets\_Project\Scripts\Data\TableProtocol.cs" Link="Shared\Data\TableProtocol.cs" />
+  </ItemGroup>
+
+  <!-- The game's data (items, gear, combat numbers), the same files the game ships in StreamingAssets. -->
+  <ItemGroup>
+    <None Include="..\..\Assets\StreamingAssets\data\*.json" Link="data\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

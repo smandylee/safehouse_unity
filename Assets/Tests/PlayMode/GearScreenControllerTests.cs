@@ -651,6 +651,9 @@ namespace Safehouse.Tests
 
         private ProfileRepository Saves() => new ProfileRepository(_dataRoot, CatalogLoader.Load());
 
+        /// <summary>The sample character the game made in the empty test folder (its id is random).</summary>
+        private string SampleId => Saves().CharacterIds().Single();
+
         /// <summary>Closes the screen (releasing the data folder) so a test can change the saves and reopen it.</summary>
         private void CloseScreen()
         {
@@ -667,7 +670,7 @@ namespace Safehouse.Tests
 
             Assert.IsNull(controller.TryTransferItem(id, "backpack", 5, 7, 0));
 
-            var saved = Saves().Load(SampleCharacter.ProfileId);
+            var saved = Saves().Load(SampleId);
             Assert.IsTrue(saved.Backpack.Stash.Any(item => item.InstanceId == id), "it is in the backpack on disk");
             Assert.IsFalse(saved.Stash.Stash.Any(item => item.InstanceId == id));
         }
@@ -680,7 +683,7 @@ namespace Safehouse.Tests
             var root = controller.GetComponent<UIDocument>().rootVisualElement;
             var cell = SmallStashCell(root);
             var id = cell.name.Substring("cell-".Length);
-            var path = Saves().PathFor(SampleCharacter.ProfileId);
+            var path = Saves().PathFor(SampleId);
 
             string error;
             using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) // "another process" has it
@@ -725,7 +728,7 @@ namespace Safehouse.Tests
             CloseScreen();
 
             var repository = Saves();
-            repository.Save(repository.Load(SampleCharacter.ProfileId).With(status: "downed"));
+            repository.Save(repository.Load(SampleId).With(status: "downed"));
             var downed = CreateGearScreen();
             yield return null;
             StringAssert.Contains("downed", downed.TryTransferItem(id, "backpack", 5, 7, 0));
@@ -733,7 +736,7 @@ namespace Safehouse.Tests
             Assert.AreEqual("stash", downed.GridOf(id));
             CloseScreen();
 
-            repository.Save(repository.Load(SampleCharacter.ProfileId).With(status: "on_expedition"));
+            repository.Save(repository.Load(SampleId).With(status: "on_expedition"));
             var away = CreateGearScreen();
             yield return null;
             StringAssert.Contains("expedition", away.TryTransferItem(id, "backpack", 5, 7, 0));

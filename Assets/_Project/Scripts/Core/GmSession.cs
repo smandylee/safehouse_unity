@@ -614,7 +614,7 @@ namespace Safehouse.Core
         {
             var rate = entry.Rate - token.ConditionMinus - MovePenalty(token) + modifier;
             var roll = DualRoll.Roll(rate, entry.Level, random);
-            var extra = (modifier != 0 ? $" (GM {modifier:+0;-0})" : "") + (token.ConditionMinus > 0 ? $" (cond −{token.ConditionMinus})" : "")
+            var extra = (modifier != 0 ? $" (mod {modifier:+0;-0})" : "") + (token.ConditionMinus > 0 ? $" (cond −{token.ConditionMinus})" : "")
                 + (MovePenalty(token) > 0 ? $" ({token.Moving} move −{MovePenalty(token)})" : "");
             return (roll, Describe(token.Name, entry.Label + extra, rate, roll));
         }

@@ -65,6 +65,9 @@ namespace Safehouse.Tests
 
         private ProfileRepository Saves() => new ProfileRepository(_dataRoot, CatalogLoader.Load());
 
+        /// <summary>The sample character the game made in the empty test folder (its id is random).</summary>
+        private string SampleId => Saves().CharacterIds().Single();
+
         private (GearScreenController Gear, TradersScreenController Traders) CreateScreens()
         {
 #if UNITY_EDITOR
@@ -141,7 +144,7 @@ namespace Safehouse.Tests
         {
             var (gear, traders) = CreateScreens();
             yield return null;
-            var money = Saves().Load(SampleCharacter.ProfileId).Money;
+            var money = Saves().Load(SampleId).Money;
 
             Assert.AreEqual(GearScreenController.Spaced(money), RootOf(gear).Q<Label>("label-roubles").text);
             ScreenNavigator.Go("traders");
@@ -182,11 +185,11 @@ namespace Safehouse.Tests
             ScreenNavigator.Go("traders");
             traders.SelectTrader(Prapor);
             var offer = Trader(Prapor).Offers.First(candidate => candidate.LoyaltyLevel == 1);
-            var before = Saves().Load(SampleCharacter.ProfileId);
+            var before = Saves().Load(SampleId);
 
             Assert.IsNull(traders.TryBuy(offer.OfferId));
 
-            var saved = Saves().Load(SampleCharacter.ProfileId);
+            var saved = Saves().Load(SampleId);
             Assert.AreEqual(before.Money - offer.Price, saved.Money, "charged, and on disk");
             Assert.AreEqual(before.Stash.Stash.Count + 1, saved.Stash.Stash.Count);
             Assert.AreEqual(offer.Price, TradingRules.StateOf(saved, Prapor).Spent);
@@ -206,13 +209,13 @@ namespace Safehouse.Tests
             ScreenNavigator.Go("traders");
             traders.SelectTrader(Prapor);
             var locked = Trader(Prapor).Offers.First(candidate => candidate.LoyaltyLevel >= 2);
-            var before = Saves().Load(SampleCharacter.ProfileId);
+            var before = Saves().Load(SampleId);
 
             var error = traders.TryBuy(locked.OfferId);
 
             StringAssert.Contains("loyalty level", error);
             Assert.AreEqual(error, traders.StatusText);
-            Assert.AreEqual(before.Money, Saves().Load(SampleCharacter.ProfileId).Money);
+            Assert.AreEqual(before.Money, Saves().Load(SampleId).Money);
             Assert.IsNotNull(gear);
         }
 
@@ -224,8 +227,8 @@ namespace Safehouse.Tests
             ScreenNavigator.Go("traders");
             traders.SelectTrader(Prapor);
             var offer = Trader(Prapor).Offers.First(candidate => candidate.LoyaltyLevel == 1);
-            var path = Saves().PathFor(SampleCharacter.ProfileId);
-            var before = Saves().Load(SampleCharacter.ProfileId);
+            var path = Saves().PathFor(SampleId);
+            var before = Saves().Load(SampleId);
 
             string error;
             using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) // another process has the file
@@ -273,7 +276,7 @@ namespace Safehouse.Tests
             Assert.IsNull(traders.TrySetStanding(70)); // Prapor's level 2 needs standing 70
 
             StringAssert.Contains("LOYALTY LEVEL 2", RootOf(traders).Q<Label>("trader-loyalty").text);
-            Assert.AreEqual(70, TradingRules.StateOf(Saves().Load(SampleCharacter.ProfileId), Prapor).Standing);
+            Assert.AreEqual(70, TradingRules.StateOf(Saves().Load(SampleId), Prapor).Standing);
             Assert.IsNull(traders.TryBuy(locked.OfferId));
             Assert.IsNotNull(traders.TrySetStanding(5000), "out of range is refused");
         }
@@ -297,12 +300,12 @@ namespace Safehouse.Tests
 
             traders.PressSell();
             Assert.IsTrue(traders.SaleArmed, "the first press only asks");
-            Assert.AreEqual(profile.Money, Saves().Load(SampleCharacter.ProfileId).Money, "nothing sold yet");
+            Assert.AreEqual(profile.Money, Saves().Load(SampleId).Money, "nothing sold yet");
             StringAssert.Contains("CONFIRM", RootOf(traders).Q<Button>("button-sell").text);
 
             traders.PressSell();
 
-            var saved = Saves().Load(SampleCharacter.ProfileId);
+            var saved = Saves().Load(SampleId);
             Assert.AreEqual(profile.Money + price, saved.Money);
             Assert.IsFalse(saved.Stash.Stash.Any(item => item.InstanceId == sellable.InstanceId));
             StringAssert.Contains("Sold", traders.StatusText);
@@ -359,7 +362,7 @@ namespace Safehouse.Tests
             _gearHost = null;
 
             var repository = Saves();
-            repository.Save(repository.Load(SampleCharacter.ProfileId).With(status: "downed"));
+            repository.Save(repository.Load(SampleId).With(status: "downed"));
             var second = CreateScreens();
             yield return null;
             ScreenNavigator.Go("traders");

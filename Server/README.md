@@ -34,6 +34,33 @@ SIGN IN. The data folder then syncs on sign-in, every two minutes, and on SYNC N
   the other one is kept in the data folder's `recovery/`.
 - `cloud.json` in the data folder remembers the server, the sign-in, and what was last synced.
 
+## Live GM tables
+
+SESSION → ONLINE (needs the cloud-save sign-in):
+
+- **GM:** pick a session, OPEN THIS SESSION ONLINE. The game syncs first, puts the session on the server, and
+  shows a six-letter code. The GM keeps every tool; each change goes to the server and on to the players.
+- **Players:** type the code, JOIN, then BRING A CHARACTER (the save as it is on this PC). A player moves,
+  checks, attacks, marks arts and talks with their own character only; the server rolls everything.
+- Players never receive the GM's secret rolls (`S1D100<=50`) or notes. Stage lines (FLASH, SHAKE, BGM, sounds,
+  cut-ins) play on every screen; music, sounds and pictures play where that PC has a file of the same name in
+  its `media/` folder.
+- The server saves the session into the GM's cloud save after every change, and a table stays open (in memory)
+  while the server runs: a GM who drops just opens it again. Settling an online table is the next step.
+
+The messages are documented in `Assets/_Project/Scripts/Data/TableProtocol.cs`.
+
+## Smoke test
+
+`Safehouse.Smoke` plays a short table against a running server (it creates two throwaway accounts there):
+
+```
+cd Server/Safehouse.Smoke
+dotnet run -- http://localhost:5080 path/to/saves/<id>.json      # checks, prints ALL GOOD
+dotnet run -- host http://localhost:5080                         # a stand-in GM: prints a code
+dotnet run -- join http://localhost:5080 CODE path/to/save.json  # a stand-in player
+```
+
 ## API (protocol 1)
 
 | Method | Path | |
@@ -46,6 +73,7 @@ SIGN IN. The data folder then syncs on sign-in, every two minutes, and on SYNC N
 | GET | `/api/files/{path}` | the file; header `X-Revision` |
 | PUT | `/api/files/{path}?base=N` | the file → `{ revision }`; 409 if N is not the current revision |
 | DELETE | `/api/files/{path}?base=N` | likewise |
+| GET | `/api/table` | WebSocket: the live table (`TableProtocol`) |
 
 `/api/files` needs `Authorization: Bearer {token}`. Files that sync: `account.json`, `saves/<id>.json`,
 `expeditions/<id>.json`, `sessions/<id>.json`, up to 4 MB each.

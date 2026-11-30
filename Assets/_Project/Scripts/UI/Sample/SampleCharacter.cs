@@ -11,11 +11,14 @@ namespace Safehouse.UI.Sample
     /// </summary>
     public static class SampleCharacter
     {
-        public const string ProfileId = "5a3b1e0c5a3b1e0c5a3b1e0c5a3b1e0c";
         public const string Name = "Sample Operator";
 
+        /// <summary>
+        /// A fresh sample with its own random id: every player's first character must be told apart on a shared
+        /// server (folders made before this all had 5a3b1e0c…, which the server still copes with).
+        /// </summary>
         public static Profile Build(IReadOnlyDictionary<string, ItemDefinition> catalog) =>
-            Profile.CreateNew(ProfileId, Name).With(
+            Profile.CreateNew(System.Guid.NewGuid().ToString("N"), Name).With(
                 stash: SampleStash.Build(catalog, Profile.DefaultStashWidth, Profile.DefaultStashHeight),
                 rig: SampleLoadout.BuildRig(catalog),
                 backpack: SampleLoadout.BuildBackpack(catalog),

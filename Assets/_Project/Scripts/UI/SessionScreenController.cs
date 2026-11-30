@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
 using Safehouse.Core;
 using Safehouse.Data;
 using UnityEngine.UIElements;
@@ -47,6 +49,24 @@ namespace Safehouse.UI
         private string _targetId;
         private Tool _tool = Tool.Move;
         private bool _settling;
+
+        // ---- the online table (see TableProtocol): null while playing on this PC alone ----
+        private TableClient _table;
+        private TableProtocol.TableView _view;
+        private long _version;
+        private string _joinCode = "";
+        private bool _connecting;
+
+        /// <summary>At a table on the server, with its state received.</summary>
+        private bool Online => _table != null && _view != null;
+
+        /// <summary>The GM decides everything: offline, or the one who opened the online table.</summary>
+        private bool IsGm => !Online || _view.IsGm;
+
+        private bool IsPlayer => Online && !_view.IsGm;
+
+        /// <summary>Whether this person may act with the token: the GM with any, a player with their own.</summary>
+        private bool Mine(SessionToken token) => IsGm || _view.Own.Contains(token.TokenId);
         private int _modifier;
         private string _dice = "2D6";
         private string _title = "New session";
@@ -145,7 +165,12 @@ namespace Safehouse.UI
             Hide();
         }
 
-        private void OnDisable() => ScreenNavigator.Unregister("session");
+        private void OnDisable()
+        {
+            ScreenNavigator.Unregister("session");
+            _table?.Dispose();
+            _table = null;
+        }
 
         private void Show()
         {
@@ -181,7 +206,9 @@ namespace Safehouse.UI
         }
 
         private GundogSheet SheetOf(SessionToken token) =>
-            token.ProfileId != null && _profiles.TryGetValue(token.ProfileId, out var profile) ? profile.Gundog : null;
+            token.ProfileId == null ? null
+            : _view != null && _view.Profiles.TryGetValue(token.ProfileId, out var seated) ? seated.Gundog
+            : _profiles.TryGetValue(token.ProfileId, out var profile) ? profile.Gundog : null;
 
         private static string NewId() => Guid.NewGuid().ToString("N");
 
@@ -190,6 +217,12 @@ namespace Safehouse.UI
         {
             if (_session == null)
             {
+                return;
+            }
+
+            if (Online)
+            {
+                ChangeOnline(change);
                 return;
             }
 
@@ -211,6 +244,335 @@ namespace Safehouse.UI
             }
 
             Render();
+        }
+
+        // ---- the online table ----
+
+        /// <summary>The GM's change, sent to the server; shown at once, then replaced by the server's answer.</summary>
+        private void ChangeOnline(Func<GmSession, GmSession> change)
+        {
+            if (!IsGm)
+            {
+                Say("Only the GM can do that.", bad: true);
+                return;
+            }
+
+            try
+            {
+                if (_session.Closed)
+                {
+                    throw new ValidationException("This session is settled and read-only.");
+                }
+
+                var next = change(_session);
+                _session = next;
+                Say("");
+                _ = SendTable(TableProtocol.Set(_version, next));
+                _version++; // the server counts each accepted change, so the next one builds on this
+            }
+            catch (ValidationException error)
+            {
+                Say(error.Message, bad: true);
+            }
+
+            Render();
+        }
+
+        /// <summary>A player's action: the server checks it is theirs, rolls it, and everyone sees the result.</summary>
+        private void Act(TableCommand command) => _ = SendTable(TableProtocol.Act(command));
+
+        private async Task SendTable(JObject message)
+        {
+            try
+            {
+                await _table.Send(message);
+            }
+            catch (CloudException error)
+            {
+                Say(error.Message, bad: true);
+            }
+        }
+
+        private CloudLink Link => Session?.Repository == null ? null : CloudLink.Load(Session.Repository.DataFolder);
+
+        /// <summary>
+        /// Syncs the cloud save, then connects: the server must have this PC's latest characters and sessions
+        /// before a table uses them. A file changed on both sides stops it - settle that on SETTINGS first.
+        /// </summary>
+        private async Task Connect()
+        {
+            var folder = Session.Repository.DataFolder;
+            var link = CloudLink.Load(folder);
+            using (var client = new CloudClient(link.Server, link.Token))
+            {
+                var report = await new CloudSync(folder, client, link).Run();
+                if (report.ChangedHere)
+                {
+                    GearScreenController.Current?.ReloadFromDisk();
+                    LoadProfiles();
+                }
+
+                if (report.Conflicts.Count > 0 || report.Problems.Count > 0)
+                {
+                    throw new CloudException(report.Conflicts.Count > 0
+                        ? "Some saves changed both here and on the server. Choose which to keep on SETTINGS → CLOUD SAVE first."
+                        : string.Join("\n", report.Problems.Take(3)));
+                }
+            }
+
+            _table = await TableClient.Connect(link.Server, link.Token);
+            _table.Received += OnTable;
+            _table.Closed += OnTableClosed;
+        }
+
+        /// <summary>The GM puts the open session on the server and gets a code for the players.</summary>
+        private async void OpenOnline()
+        {
+            if (_connecting || _session == null)
+            {
+                return;
+            }
+
+            _connecting = true;
+            Say("Syncing and opening the table…");
+            Render();
+            try
+            {
+                var id = _session.SessionId;
+                await Connect();
+                _session = Repository.List().FirstOrDefault(entry => entry.SessionId == id) ?? _session; // as synced
+                await _table.Send(TableProtocol.Open(_session));
+            }
+            catch (Exception error) when (error is CloudException || error is StorageException || error is ValidationException)
+            {
+                DropTable(error.Message);
+            }
+
+            _connecting = false;
+        }
+
+        private async void JoinOnline()
+        {
+            var code = (_joinCode ?? "").Trim().ToUpperInvariant();
+            if (_connecting || code.Length == 0)
+            {
+                return;
+            }
+
+            _connecting = true;
+            Say("Syncing and joining…");
+            Render();
+            try
+            {
+                await Connect();
+                await _table.Send(TableProtocol.Join(code));
+            }
+            catch (Exception error) when (error is CloudException || error is StorageException)
+            {
+                DropTable(error.Message);
+            }
+
+            _connecting = false;
+        }
+
+        /// <summary>Brings one of this PC's characters to the table, as it is saved now.</summary>
+        private void SitOnline(Profile profile) => _ = SendTable(TableProtocol.Sit(profile));
+
+        private void LeaveOnline()
+        {
+            _ = _table?.Send(TableProtocol.Leave());
+            DropTable("You left the table. The session's log reaches this PC with the next cloud sync.");
+        }
+
+        private void DropTable(string message)
+        {
+            if (_table != null)
+            {
+                _table.Received -= OnTable;
+                _table.Closed -= OnTableClosed;
+                _table.Dispose();
+            }
+
+            _table = null;
+            _view = null;
+            _session = null;
+            _selectedId = _targetId = null;
+            _settling = false;
+            Say(message, bad: !message.StartsWith("You left", StringComparison.Ordinal));
+            Render();
+        }
+
+        private void OnTableClosed(string reason) => DropTable(reason);
+
+        private void OnTable(JObject message)
+        {
+            switch (message.Value<string>("type"))
+            {
+                case "state":
+                    TableProtocol.TableView view;
+                    try
+                    {
+                        view = TableProtocol.ReadState(message);
+                    }
+                    catch (Exception error) when (error is ValidationException || error is InvalidCastException
+                        || error is Newtonsoft.Json.JsonException)
+                    {
+                        Say("The table sent something this game cannot read: " + error.Message, bad: true);
+                        return;
+                    }
+
+                    var before = _view?.Session.Log;
+                    if (before == null)
+                    {
+                        Say(""); // in: "Syncing and joining…" is done
+                    }
+
+                    _view = view;
+                    _version = view.Version;
+                    _session = view.Session;
+                    if (_selectedId != null && _session.Tokens.All(token => token.TokenId != _selectedId))
+                    {
+                        _selectedId = null;
+                    }
+
+                    if (_selectedId == null && IsPlayer)
+                    {
+                        _selectedId = view.Own.FirstOrDefault();
+                    }
+
+                    if (!view.IsGm && before != null)
+                    {
+                        foreach (var line in NewLines(before, view.Session.Log))
+                        {
+                            PlayStage(line);
+                        }
+                    }
+
+                    Render();
+                    return;
+                case "error":
+                    Say(message.Value<string>("message"), bad: true);
+                    return;
+            }
+        }
+
+        /// <summary>The log lines added since <paramref name="before"/> (the log keeps its last 400 lines).</summary>
+        private static IEnumerable<string> NewLines(IReadOnlyList<string> before, IReadOnlyList<string> after)
+        {
+            if (before.Count == 0)
+            {
+                return after;
+            }
+
+            var anchor = Math.Min(3, before.Count);
+            for (var end = after.Count; end >= anchor; end--)
+            {
+                var matches = true;
+                for (var k = 1; k <= anchor && matches; k++)
+                {
+                    matches = after[end - k] == before[before.Count - k];
+                }
+
+                if (matches)
+                {
+                    return after.Skip(end);
+                }
+            }
+
+            return Enumerable.Empty<string>();
+        }
+
+        /// <summary>
+        /// A GM's stage line, played on a player's screen: screen effects always, music, sounds and cut-ins
+        /// when this PC has a file of that name in the same media folder.
+        /// </summary>
+        private void PlayStage(string line)
+        {
+            const string mark = "[STAGE] ";
+            if (!line.StartsWith(mark, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            var what = line.Substring(mark.Length);
+            if (what == "Flash.")
+            {
+                Flash();
+            }
+            else if (what == "Shake.")
+            {
+                Shake();
+            }
+            else if (what == "BGM stops.")
+            {
+                _music.Stop();
+                _playing = null;
+            }
+            else if (what.StartsWith("BGM: ", StringComparison.Ordinal) && MediaFiles("bgm", AudioTypes).Contains(what.Substring(5)))
+            {
+                PlayMusic(what.Substring(5));
+            }
+            else if (what.StartsWith("Sound: ", StringComparison.Ordinal) && MediaFiles("sfx", AudioTypes).Contains(what.Substring(7)))
+            {
+                PlayEffect(what.Substring(7));
+            }
+            else if (what.StartsWith("Cut-in: ", StringComparison.Ordinal))
+            {
+                var rest = what.Substring(8);
+                var quote = rest.IndexOf(" \"", StringComparison.Ordinal);
+                var file = quote < 0 ? rest : rest.Substring(0, quote);
+                var text = quote < 0 ? "" : rest.Substring(quote + 2).TrimEnd('"');
+                CutIn(file, text); // without the picture file the line still crosses the screen
+            }
+        }
+
+        /// <summary>The top of the left column while at an online table.</summary>
+        private void RenderTableHeader()
+        {
+            _left.Add(Caption("ONLINE TABLE"));
+            if (_view == null)
+            {
+                _left.Add(Muted(_connecting ? "Connecting…" : "Waiting for the table…"));
+                _left.Add(Small("CANCEL", LeaveOnline));
+                return;
+            }
+
+            var code = new Label(_view.Code);
+            code.AddToClassList("text-section");
+            code.style.fontSize = 28;
+            code.style.letterSpacing = 4;
+            _left.Add(code);
+            _left.Add(Muted(IsGm
+                ? "You are the GM. Players join with this code (SESSION → JOIN). Their actions are rolled by the server."
+                : $"GM: {_view.GmName}. Bring a character, then act with it: move, check, attack, arts, and talk below."));
+            _left.Add(Small("LEAVE THE TABLE", LeaveOnline));
+        }
+
+        /// <summary>Under the session list while offline: put this session online, or join someone's table.</summary>
+        private void RenderOnlineEntry()
+        {
+            _left.Add(Caption("ONLINE"));
+            var link = Link;
+            if (link == null || !link.SignedIn)
+            {
+                _left.Add(Muted("Sign in on SETTINGS → CLOUD SAVE to run or join a table with other players."));
+                return;
+            }
+
+            if (_session != null && !_session.Closed)
+            {
+                _left.Add(Small("OPEN THIS SESSION ONLINE", OpenOnline, primary: true));
+            }
+
+            var join = Row();
+            join.style.marginTop = 4;
+            var field = new TextField { value = _joinCode, maxLength = 6 };
+            field.AddToClassList("sheet-input");
+            field.style.width = 110;
+            field.RegisterValueChangedCallback(change => _joinCode = change.newValue);
+            join.Add(field);
+            join.Add(Small("JOIN", JoinOnline));
+            _left.Add(join);
         }
 
         private void Say(string text, bool bad = false)
@@ -239,6 +601,17 @@ namespace Safehouse.UI
             if (Session == null || !Session.Saves)
             {
                 _left.Add(Muted("Open a save folder on the GEAR screen first."));
+                return;
+            }
+
+            if (_table != null)
+            {
+                RenderTableHeader();
+                if (_view != null)
+                {
+                    RenderLeftTable();
+                }
+
                 return;
             }
 
@@ -320,7 +693,13 @@ namespace Safehouse.UI
                 Render();
             }));
             _left.Add(kindRow);
+            RenderOnlineEntry();
+            RenderLeftTable();
+        }
 
+        /// <summary>The tokens on the table, and (for the GM) what can be added to it.</summary>
+        private void RenderLeftTable()
+        {
             if (_session == null)
             {
                 _left.Add(Muted("Start a session to set the table."));
@@ -338,18 +717,21 @@ namespace Safehouse.UI
                 return;
             }
 
-            _left.Add(Caption("BACKGROUND"));
-            var maps = Maps.Values.OrderBy(map => map.Name).ToList();
-            var choices = new[] { "None (grid only)" }.Concat(maps.Select(map => map.Name)).ToList();
-            var current = maps.FindIndex(map => map.MapId == _session.Background) + 1;
-            var background = new DropdownField(choices, Math.Max(0, current));
-            background.AddToClassList("sheet-dropdown");
-            background.style.width = StyleKeyword.Auto;
-            background.RegisterValueChangedCallback(_ => Change(session =>
-                session.With(background: background.index <= 0 ? "" : maps[background.index - 1].MapId)));
-            _left.Add(background);
+if (IsGm)
+            {
+                _left.Add(Caption("BACKGROUND"));
+                var maps = Maps.Values.OrderBy(map => map.Name).ToList();
+                var choices = new[] { "None (grid only)" }.Concat(maps.Select(map => map.Name)).ToList();
+                var current = maps.FindIndex(map => map.MapId == _session.Background) + 1;
+                var background = new DropdownField(choices, Math.Max(0, current));
+                background.AddToClassList("sheet-dropdown");
+                background.style.width = StyleKeyword.Auto;
+                background.RegisterValueChangedCallback(_ => Change(session =>
+                    session.With(background: background.index <= 0 ? "" : maps[background.index - 1].MapId)));
+                _left.Add(background);
+            }
 
-            _left.Add(Caption("ADD A CHARACTER"));
+            _left.Add(Caption(IsPlayer ? "BRING A CHARACTER" : "ADD A CHARACTER"));
             var free = _profiles.Values.Where(profile => _session.Tokens.All(token => token.ProfileId != profile.ProfileId))
                 .OrderBy(profile => profile.DisplayName).ToList();
             if (free.Count == 0)
@@ -364,16 +746,15 @@ namespace Safehouse.UI
                 pcs.AddToClassList("sheet-dropdown");
                 pcs.style.width = 190;
                 pcRow.Add(pcs);
-                pcRow.Add(Small("ADD", () => Change(session =>
-                {
-                    var profile = free[Math.Max(0, pcs.index)];
-                    var (x, y) = FreeSquare(session, left: true);
-                    var token = GmRules.FromProfile(profile, Gear, Rules, NewId(), x, y);
-                    return session.With(tokens: session.Tokens.Concat(new[] { token }),
-                        log: session.Log.Concat(new[] { $"{token.Name} joins the table." }));
-                })));
+                pcRow.Add(Small("ADD", () => AddCharacter(free[Math.Max(0, pcs.index)])));
                 _left.Add(pcRow);
             }
+
+            if (IsPlayer)
+            {
+                return;
+            }
+
 
             _left.Add(Caption("ADD AN NPC"));
             var npcRow = Row();
@@ -388,9 +769,27 @@ namespace Safehouse.UI
             _left.Add(npcRow);
         }
 
+        /// <summary>A character onto the table: offline straight in, online through the server (which keeps its sheet).</summary>
+        private void AddCharacter(Profile profile)
+        {
+            if (Online)
+            {
+                SitOnline(profile);
+                return;
+            }
+
+            Change(session =>
+            {
+                var (x, y) = GmTable.FreeSquare(session, left: true);
+                var token = GmRules.FromProfile(profile, Gear, Rules, NewId(), x, y);
+                return session.With(tokens: session.Tokens.Concat(new[] { token }),
+                    log: session.Log.Concat(new[] { $"{token.Name} joins the table." }));
+            });
+        }
+
         private static SessionToken MakeNpc(GmSession session, int index)
         {
-            var (x, y) = FreeSquare(session, left: false);
+            var (x, y) = GmTable.FreeSquare(session, left: false);
             var count = session.Tokens.Count(token => !token.IsPc) + 1;
             if (index < NpcPresets.Length)
             {
@@ -408,23 +807,6 @@ namespace Safehouse.UI
         }
 
         /// <summary>The first open square near the left (party) or right (enemy) edge.</summary>
-        private static (int X, int Y) FreeSquare(GmSession session, bool left)
-        {
-            for (var column = 0; column < session.Width; column++)
-            {
-                var x = left ? column : session.Width - 1 - column;
-                for (var y = 0; y < session.Height; y++)
-                {
-                    if (session.TokenAt(x, y) == null && session.TerrainAt(x, y) != CellTerrain.Wall)
-                    {
-                        return (x, y);
-                    }
-                }
-            }
-
-            throw new ValidationException("The board is full.");
-        }
-
         private VisualElement TokenCard(SessionToken token)
         {
             var card = new Button(() =>
@@ -441,6 +823,10 @@ namespace Safehouse.UI
             dot.AddToClassList(token.Side == SessionToken.Party ? "token-party" : "token-enemy");
             top.Add(dot);
             top.Add(Tag(token.Name.ToUpperInvariant(), "token-card-name"));
+            if (Online && _view.Seats.TryGetValue(token.TokenId, out var player))
+            {
+                top.Add(Tag("  " + player, "text-label"));
+            }
             top.Add(new VisualElement { style = { flexGrow = 1 } });
             top.Add(Tag(State(token), token.Out ? "text-danger" : "text-label"));
             card.Add(top);
@@ -475,7 +861,12 @@ namespace Safehouse.UI
                 return;
             }
 
-            foreach (Tool tool in Enum.GetValues(typeof(Tool)))
+            if (IsPlayer && _tool != Tool.Move && _tool != Tool.Target)
+            {
+                _tool = Tool.Move;
+            }
+
+            foreach (var tool in IsPlayer ? new[] { Tool.Move, Tool.Target } : (Tool[])Enum.GetValues(typeof(Tool)))
             {
                 var chosen = tool;
                 _tools.Add(Small(tool.ToString().ToUpperInvariant(), () =>
@@ -486,9 +877,12 @@ namespace Safehouse.UI
             }
 
             _tools.Add(new VisualElement { style = { flexGrow = 1 } });
-            _tools.Add(Small("INITIATIVE", () => Change(session => GmRules.Initiative(session, SheetOf, Rules, _random))));
-            _tools.Add(Small("NEXT ROUND", () => Change(session => GmRules.NextRound(session, SheetOf, Rules, _random)),
-                primary: true));
+            if (!IsPlayer)
+            {
+                _tools.Add(Small("INITIATIVE", () => Change(session => GmRules.Initiative(session, SheetOf, Rules, _random))));
+                _tools.Add(Small("NEXT ROUND", () => Change(session => GmRules.NextRound(session, SheetOf, Rules, _random)),
+                    primary: true));
+            }
         }
 
         private void RenderBoard()
@@ -662,6 +1056,18 @@ namespace Safehouse.UI
                     }
 
                     var mover = _session.Token(_selectedId);
+                    if (IsPlayer)
+                    {
+                        if (!Mine(mover))
+                        {
+                            Say("You can only move your own character.", bad: true);
+                            return;
+                        }
+
+                        Act(new TableCommand(TableCommand.Move, mover.TokenId, x: x, y: y));
+                        return;
+                    }
+
                     Change(session => GmRules.MoveToken(session, mover.TokenId, x, y, MovePower(mover)));
                     return;
             }
@@ -677,15 +1083,34 @@ namespace Safehouse.UI
             }
 
             var speaker = _speakerId;
-            Change(session => GmChat.Say(session, speaker, text, SheetOf, Rules, _random));
+            if (IsPlayer)
+            {
+                var own = speaker != null && _view.Own.Contains(speaker) ? speaker : _view.Own.FirstOrDefault();
+                if (own == null)
+                {
+                    Say("Bring a character to the table first.", bad: true);
+                    return;
+                }
+
+                Act(new TableCommand(TableCommand.Say, own, text: text));
+            }
+            else
+            {
+                Change(session => GmChat.Say(session, speaker, text, SheetOf, Rules, _random));
+            }
+
             _chat.SetValueWithoutNotify("");
             _chat.schedule.Execute(() => _chat.Focus());
         }
 
+        /// <summary>Who can be speaking: any token for the GM, a player's own ones for a player.</summary>
+        private List<SessionToken> SpeakerTokens() =>
+            _session?.Tokens.Where(Mine).ToList() ?? new List<SessionToken>();
+
         private void RenderSpeakers()
         {
-            var tokens = _session?.Tokens.ToList() ?? new List<SessionToken>();
-            var names = new List<string> { "GM" };
+            var tokens = SpeakerTokens();
+            var names = new List<string> { IsPlayer ? "Me" : "GM" };
             names.AddRange(tokens.Select(token => token.Name));
             _speaker.choices = names;
             var index = tokens.FindIndex(token => token.TokenId == _speakerId);
@@ -702,7 +1127,7 @@ namespace Safehouse.UI
         private void OnSpeaker(ChangeEvent<string> change)
         {
             var index = _speaker.index;
-            var tokens = _session?.Tokens.ToList() ?? new List<SessionToken>();
+            var tokens = SpeakerTokens();
             _speakerId = index <= 0 || index > tokens.Count ? null : tokens[index - 1].TokenId;
         }
 
@@ -796,6 +1221,13 @@ namespace Safehouse.UI
             if (token == null)
             {
                 _rightTitle.text = "TABLE";
+                if (IsPlayer)
+                {
+                    _right.Add(Muted("Click your character to act with it. MOVE then click a square to move; TARGET then " +
+                        "click who to attack. Talk and roll dice (2D6, 1D100<=50, a skill name) in the line under the log."));
+                    return;
+                }
+
                 _right.Add(Muted("Click a token on the board or in the list. MOVE moves the selected token; TARGET " +
                     "picks who it attacks; WALL / COVER paint the map (cover is −20% to hit)."));
                 RenderStage();
@@ -804,11 +1236,19 @@ namespace Safehouse.UI
                 RenderTrs();
                 RenderDice();
                 _right.Add(Caption("END OF SESSION"));
-                _right.Add(Small("SETTLE THE SESSION", () =>
+                if (Online)
                 {
-                    _settling = true;
-                    Render();
-                }, primary: true));
+                    _right.Add(Muted("Settling an online table is the next step; for now, play on and leave the table " +
+                        "when you stop - it stays on the server."));
+                }
+                else
+                {
+                    _right.Add(Small("SETTLE THE SESSION", () =>
+                    {
+                        _settling = true;
+                        Render();
+                    }, primary: true));
+                }
                 return;
             }
 
@@ -819,119 +1259,162 @@ namespace Safehouse.UI
                 $"  ·  armor class {token.ArmorClass}" +
                 (token.Moving != GmRules.Still ? $"  ·  {token.Moving} move this round (−{GmRules.MovePenalty(token)}% checks)" : "")));
 
-            var durability = Row();
-            durability.Add(Tag($"DURABILITY {token.Durability}/{token.MaxDurability}", "token-card-name"));
-            durability.Add(new VisualElement { style = { flexGrow = 1 } });
-            foreach (var step in new[] { -5, -1, 1, 5 })
+            if (IsGm)
             {
-                var amount = step;
-                durability.Add(Step(step > 0 ? "+" + step : step.ToString(), () => Change(session =>
+                var durability = Row();
+                durability.Add(Tag($"DURABILITY {token.Durability}/{token.MaxDurability}", "token-card-name"));
+                durability.Add(new VisualElement { style = { flexGrow = 1 } });
+                foreach (var step in new[] { -5, -1, 1, 5 })
                 {
-                    var next = Math.Min(token.MaxDurability, token.Durability + amount);
-                    return session.Replace(token.With(durability: next, unconscious: next <= 0 || token.Unconscious && amount < 0),
-                        new[] { $"GM: {token.Name} durability {token.Durability} → {next}." });
-                })));
-            }
-
-            _right.Add(durability);
-            _right.Add(Bar(token));
-            var conditions = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, marginTop = 6 } };
-            conditions.Add(Flag("DAZED", token.Dazed, () => token.With(dazed: !token.Dazed)));
-            conditions.Add(Flag("DOWN", token.Unconscious, () => token.With(unconscious: !token.Unconscious)));
-            conditions.Add(Flag("DEAD", token.Dead, () => token.With(dead: !token.Dead)));
-            conditions.Add(Flag($"BLEED ×{token.Bleeds.Count}", token.Bleeds.Count > 0, () => token.With(bleeds: new string[0])));
-            conditions.Add(Flag($"WOUNDS −{token.ConditionMinus}%", token.ConditionMinus > 0,
-                () => token.With(lightWound: 0, seriousWound: 0, shock: 0)));
-            _right.Add(conditions);
-
-            _right.Add(Caption("ATTACK"));
-            var target = _targetId == null ? null : _session.Tokens.FirstOrDefault(entry => entry.TokenId == _targetId);
-            if (target == null)
-            {
-                _right.Add(Muted("Choose TARGET, then click who to attack."));
-            }
-            else
-            {
-                var meters = GmRules.Meters(_session, token, target);
-                var sight = GmRules.LineOfSight(_session, token, target);
-                _right.Add(Muted($"Target {target.Name}: {GmRules.Squares(token, target)} squares, {meters} m " +
-                    $"({GmRules.BandName(GmRules.Band(meters))})" +
-                    (!sight ? ", NO LINE OF SIGHT" : GmRules.InCover(_session, token, target) ? ", in cover −20%" : "") +
-                    (GmRules.MovingTargetPenalty(target) > 0 ? ", running −20%" : "") + "."));
-                var attack = Row();
-                attack.Add(ModifierStepper());
-                attack.Add(new VisualElement { style = { flexGrow = 1 } });
-                attack.Add(Small("ATTACK", () => Change(session =>
-                    GmRules.Attack(session, token.TokenId, target.TokenId, SheetOf, Rules, _random, _modifier)), primary: true));
-                _right.Add(attack);
-            }
-
-            _right.Add(Caption("CHECKS"));
-            foreach (var entry in GmRules.Palette(token, sheet, Rules))
-            {
-                var chosen = entry;
-                var row = new Button(() => Change(session =>
-                    session.Note(GmRules.Check(session.Token(token.TokenId), chosen, _modifier, _random).Line)));
-                row.AddToClassList("palette-row");
-                row.Add(Tag(entry.Label, "palette-name"));
-                row.Add(new VisualElement { style = { flexGrow = 1 } });
-                row.Add(Tag($"{entry.Rate - token.ConditionMinus - GmRules.MovePenalty(token) + _modifier}%", "palette-rate"));
-                _right.Add(row);
-            }
-
-            if (sheet != null && sheet.Arts.Count > 0)
-            {
-                _right.Add(Caption("ARTS  ·  ONCE PER MISSION"));
-                foreach (var pick in sheet.Arts)
-                {
-                    var art = Gundog.FindArt(pick.ArtId);
-                    var key = pick.Key;
-                    var spent = token.ArtsUsed.Contains(key);
-                    var row = new Button(() => Change(session =>
+                    var amount = step;
+                    durability.Add(Step(step > 0 ? "+" + step : step.ToString(), () => Change(session =>
                     {
-                        var current = session.Token(token.TokenId);
-                        var used = spent ? current.ArtsUsed.Where(entry => entry != key) : current.ArtsUsed.Concat(new[] { key });
-                        return session.Replace(current.With(artsUsed: used),
-                            new[] { $"{current.Name}: {art.Name} {(spent ? "restored" : "used")}." });
-                    }));
+                        var next = Math.Min(token.MaxDurability, token.Durability + amount);
+                        return session.Replace(token.With(durability: next, unconscious: next <= 0 || token.Unconscious && amount < 0),
+                            new[] { $"GM: {token.Name} durability {token.Durability} → {next}." });
+                    })));
+                }
+
+                _right.Add(durability);
+            }
+            _right.Add(Bar(token));
+            if (IsPlayer)
+            {
+                _right.Add(Muted(State(token) + (token.Dazed ? ", dazed" : "") + (token.Bleeds.Count > 0 ? $", bleeding ×{token.Bleeds.Count}" : "")
+                    + (token.ConditionMinus > 0 ? $", wounds −{token.ConditionMinus}%" : "")));
+            }
+
+            if (IsGm)
+            {
+                var conditions = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, marginTop = 6 } };
+                conditions.Add(Flag("DAZED", token.Dazed, () => token.With(dazed: !token.Dazed)));
+                conditions.Add(Flag("DOWN", token.Unconscious, () => token.With(unconscious: !token.Unconscious)));
+                conditions.Add(Flag("DEAD", token.Dead, () => token.With(dead: !token.Dead)));
+                conditions.Add(Flag($"BLEED ×{token.Bleeds.Count}", token.Bleeds.Count > 0, () => token.With(bleeds: new string[0])));
+                conditions.Add(Flag($"WOUNDS −{token.ConditionMinus}%", token.ConditionMinus > 0,
+                    () => token.With(lightWound: 0, seriousWound: 0, shock: 0)));
+                _right.Add(conditions);
+            }
+
+            if (Mine(token))
+            {
+                _right.Add(Caption("ATTACK"));
+                var target = _targetId == null ? null : _session.Tokens.FirstOrDefault(entry => entry.TokenId == _targetId);
+                if (target == null)
+                {
+                    _right.Add(Muted("Choose TARGET, then click who to attack."));
+                }
+                else
+                {
+                    var meters = GmRules.Meters(_session, token, target);
+                    var sight = GmRules.LineOfSight(_session, token, target);
+                    _right.Add(Muted($"Target {target.Name}: {GmRules.Squares(token, target)} squares, {meters} m " +
+                        $"({GmRules.BandName(GmRules.Band(meters))})" +
+                        (!sight ? ", NO LINE OF SIGHT" : GmRules.InCover(_session, token, target) ? ", in cover −20%" : "") +
+                        (GmRules.MovingTargetPenalty(target) > 0 ? ", running −20%" : "") + "."));
+                    var attack = Row();
+                    attack.Add(ModifierStepper());
+                    attack.Add(new VisualElement { style = { flexGrow = 1 } });
+                    attack.Add(Small("ATTACK", () =>
+                    {
+                        if (IsPlayer)
+                        {
+                            Act(new TableCommand(TableCommand.Attack, token.TokenId, modifier: _modifier, targetId: target.TokenId));
+                            return;
+                        }
+
+                        Change(session => GmRules.Attack(session, token.TokenId, target.TokenId, SheetOf, Rules, _random, _modifier));
+                    }, primary: true));
+                    _right.Add(attack);
+                }
+
+                _right.Add(Caption("CHECKS"));
+                foreach (var entry in GmRules.Palette(token, sheet, Rules))
+                {
+                    var chosen = entry;
+                    var row = new Button(() =>
+                    {
+                        if (IsPlayer)
+                        {
+                            Act(new TableCommand(TableCommand.Check, token.TokenId, label: chosen.Label, modifier: _modifier));
+                            return;
+                        }
+
+                        Change(session => session.Note(GmRules.Check(session.Token(token.TokenId), chosen, _modifier, _random).Line));
+                    });
                     row.AddToClassList("palette-row");
-                    row.EnableInClassList("palette-spent", spent);
-                    row.tooltip = art.Summary;
-                    row.Add(Tag((spent ? "USED  " : "") + art.Name + (pick.Choice.Length > 0 ? $" ({pick.Choice})" : ""), "palette-name"));
+                    row.Add(Tag(entry.Label, "palette-name"));
                     row.Add(new VisualElement { style = { flexGrow = 1 } });
-                    row.Add(Tag(art.Timing, "art-timing"));
+                    row.Add(Tag($"{entry.Rate - token.ConditionMinus - GmRules.MovePenalty(token) + _modifier}%", "palette-rate"));
                     _right.Add(row);
                 }
-            }
 
-            RenderDice();
-            _right.Add(Caption("PICTURE"));
-            var files = PictureFiles();
-            if (files.Count == 0)
-            {
-                _right.Add(Muted("Put .png / .jpg files in " + (MediaFolder ?? "media/tokens") + " to give tokens pictures."));
-            }
-            else
-            {
-                var pictures = new DropdownField(new[] { "Initials" }.Concat(files).ToList(), Math.Max(0, files.IndexOf(token.Image) + 1));
-                pictures.AddToClassList("sheet-dropdown");
-                pictures.style.width = StyleKeyword.Auto;
-                pictures.RegisterValueChangedCallback(_ => Change(session => session.Replace(
-                    session.Token(token.TokenId).With(image: pictures.index <= 0 ? "" : files[pictures.index - 1]))));
-                _right.Add(pictures);
-            }
+                if (sheet != null && sheet.Arts.Count > 0)
+                {
+                    _right.Add(Caption("ARTS  ·  ONCE PER MISSION"));
+                    foreach (var pick in sheet.Arts)
+                    {
+                        var art = Gundog.FindArt(pick.ArtId);
+                        var key = pick.Key;
+                        var spent = token.ArtsUsed.Contains(key);
+                        var row = new Button(() =>
+                        {
+                            if (IsPlayer)
+                            {
+                                Act(new TableCommand(TableCommand.Art, token.TokenId, artKey: key));
+                                return;
+                            }
 
-            _right.Add(Caption("GM"));
-            var gm = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap } };
-            gm.Add(Small(token.Side == SessionToken.Party ? "MAKE ENEMY" : "MAKE ALLY", () => Change(session =>
-                session.Replace(token.With(side: token.Side == SessionToken.Party ? SessionToken.Enemy : SessionToken.Party)))));
-            gm.Add(Small("REMOVE", () =>
+                            Change(session =>
+                        {
+                            var current = session.Token(token.TokenId);
+                            var used = spent ? current.ArtsUsed.Where(entry => entry != key) : current.ArtsUsed.Concat(new[] { key });
+                            return session.Replace(current.With(artsUsed: used),
+                                new[] { $"{current.Name}: {art.Name} {(spent ? "restored" : "used")}." });
+                        });
+                        });
+                        row.AddToClassList("palette-row");
+                        row.EnableInClassList("palette-spent", spent);
+                        row.tooltip = art.Summary;
+                        row.Add(Tag((spent ? "USED  " : "") + art.Name + (pick.Choice.Length > 0 ? $" ({pick.Choice})" : ""), "palette-name"));
+                        row.Add(new VisualElement { style = { flexGrow = 1 } });
+                        row.Add(Tag(art.Timing, "art-timing"));
+                        _right.Add(row);
+                    }
+                }
+
+                RenderDice();
+            }
+            if (IsGm)
             {
-                _selectedId = null;
-                Change(session => session.With(tokens: session.Tokens.Where(entry => entry.TokenId != token.TokenId),
-                    log: session.Log.Concat(new[] { $"{token.Name} leaves the table." })));
-            }));
-            _right.Add(gm);
+                _right.Add(Caption("PICTURE"));
+                var files = PictureFiles();
+                if (files.Count == 0)
+                {
+                    _right.Add(Muted("Put .png / .jpg files in " + (MediaFolder ?? "media/tokens") + " to give tokens pictures."));
+                }
+                else
+                {
+                    var pictures = new DropdownField(new[] { "Initials" }.Concat(files).ToList(), Math.Max(0, files.IndexOf(token.Image) + 1));
+                    pictures.AddToClassList("sheet-dropdown");
+                    pictures.style.width = StyleKeyword.Auto;
+                    pictures.RegisterValueChangedCallback(_ => Change(session => session.Replace(
+                        session.Token(token.TokenId).With(image: pictures.index <= 0 ? "" : files[pictures.index - 1]))));
+                    _right.Add(pictures);
+                }
+
+                _right.Add(Caption("GM"));
+                var gm = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap } };
+                gm.Add(Small(token.Side == SessionToken.Party ? "MAKE ENEMY" : "MAKE ALLY", () => Change(session =>
+                    session.Replace(token.With(side: token.Side == SessionToken.Party ? SessionToken.Enemy : SessionToken.Party)))));
+                gm.Add(Small("REMOVE", () =>
+                {
+                    _selectedId = null;
+                    Change(session => session.With(tokens: session.Tokens.Where(entry => entry.TokenId != token.TokenId),
+                        log: session.Log.Concat(new[] { $"{token.Name} leaves the table." })));
+                }));
+                _right.Add(gm);
+            }
         }
 
         // ---- staging: music, sound effects, cut-ins and screen effects ----
@@ -1349,6 +1832,11 @@ namespace Safehouse.UI
 
         private void RenderDice()
         {
+            if (IsPlayer)
+            {
+                return;
+            }
+
             _right.Add(Caption("DICE"));
             var tables = Row();
             tables.style.flexWrap = Wrap.Wrap;
