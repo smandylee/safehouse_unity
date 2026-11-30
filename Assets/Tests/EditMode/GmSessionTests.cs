@@ -367,6 +367,22 @@ namespace Safehouse.Tests
         }
 
         [Test]
+        public void ACharacterAtAnOnlineTableIsLockedUntilItIsSettled()
+        {
+            var seated = Profile.CreateNew(NewId(), "Seated").With(status: CharacterSheet.AtTable);
+
+            Assert.IsNotNull(ProfileRules.StashEditError(seated), "no stash changes, trades or quest hand-ins");
+            Assert.IsNotNull(ProfileRules.GearEditError(seated), "no gear changes");
+            Assert.AreEqual(CharacterSheet.AtTable,
+                ProfileSerializer.FromJson(ProfileSerializer.ToJson(seated)).Status, "the lock survives a save and a load");
+
+            var token = GmRules.FromProfile(seated, GearLoader.Load(CatalogLoader.Load()), Rules, NewId(), 0, 0);
+            var settled = GmRules.Settle(seated, token, CharacterSheet.Active, 2, 500);
+            Assert.AreEqual(CharacterSheet.Active, settled.Status, "settling ends it");
+            Assert.IsNull(ProfileRules.StashEditError(settled));
+        }
+
+        [Test]
         public void ASessionSurvivesASaveAndALoad()
         {
             var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "safehouse-gm-" + NewId());

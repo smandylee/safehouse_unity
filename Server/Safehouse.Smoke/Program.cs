@@ -100,7 +100,38 @@ namespace Safehouse.Smoke
             await gm.Send(TableProtocol.Set(gmView.Version - 1, gmView.Session.With(title: "Stale")));
             var stale = Take(gmInbox);
             Check(stale.Value<string>("type") == "error", $"a GM change from an old version is refused: {stale.Value<string>("message")}");
-            Check(State(gmInbox).Session.Title == "Smoke", "and the GM gets the table as it is");
+            gmView = State(gmInbox);
+            Check(gmView.Session.Title == "Smoke", "and the GM gets the table as it is");
+
+            // the lock: sitting made the character the table's, in its owner's cloud save
+            using var playerCloud = new CloudClient(server, playerToken);
+            var savePath = "saves/" + profile.ProfileId + ".json";
+            Check(Saved(await playerCloud.Get(savePath)).Status == CharacterSheet.AtTable, "the seated character is locked (at_table) on the server");
+
+            // taken off the table unsettled, it goes back to how it sat down; brought back, it is locked again
+            await gm.Send(TableProtocol.Set(gmView.Version, gmView.Session.With(tokens: gmView.Session.Tokens.Where(seated => seated.TokenId != mine))));
+            State(playerInbox);
+            gmView = State(gmInbox);
+            Check(Saved(await playerCloud.Get(savePath)).Status == CharacterSheet.Active, "removed by the GM, the character is released");
+            await player.Send(TableProtocol.Sit(profile));
+            playerView = State(playerInbox);
+            gmView = State(gmInbox);
+            mine = playerView.Own.Single();
+
+            // settling writes the result into the player's save: status, XP, roubles, an item
+            var before = Saved(await playerCloud.Get(savePath));
+            await gm.Send(TableProtocol.Settle(new[] { new TableProtocol.SettleEntry(mine, CharacterSheet.Active, 3, 1000, new[] { "army-bandage" }) }));
+            playerView = State(playerInbox);
+            gmView = State(gmInbox);
+            var after = Saved(await playerCloud.Get(savePath));
+            Check(gmView.Session.Closed && playerView.Session.Closed, $"the table is settled: {gmView.Session.Log.Last()}");
+            Check(after.Status == CharacterSheet.Active, "the character is released as active");
+            Check(after.Money == before.Money + 1000, "with the roubles");
+            Check(after.Gundog.Experience == before.Gundog.Experience + 3, "and the XP");
+            Check(after.Stash.Stash.Count(item => item.ItemId == "army-bandage") == before.Stash.Stash.Count(item => item.ItemId == "army-bandage") + 1,
+                "and the item in the stash");
+            await gm.Send(TableProtocol.Settle(new TableProtocol.SettleEntry[0]));
+            Check(Take(gmInbox).Value<string>("type") == "error", "a settled table cannot be settled twice");
 
             Console.WriteLine(_failures == 0 ? "ALL GOOD" : $"{_failures} FAILED");
             return _failures == 0 ? 0 : 1;
@@ -146,7 +177,14 @@ namespace Safehouse.Smoke
                 next = GmChat.Say(next, null, "A door bangs somewhere in the dark.", token => null, rules, PythonRandom.Seed(3));
                 next = GmChat.Say(next, null, "S1D100<=40", token => null, rules, PythonRandom.Seed(3));
                 await client.Send(TableProtocol.Set(view.Version, next));
+                view = State(inbox);
                 Console.WriteLine("set the scene");
+
+                // and after a while settles it: every seated character active, +2 XP, +500 roubles
+                await Task.Delay(TimeSpan.FromSeconds(25));
+                await client.Send(TableProtocol.Settle(view.Session.Tokens.Where(token => token.IsPc)
+                    .Select(token => new TableProtocol.SettleEntry(token.TokenId, CharacterSheet.Active, 2, 500, null))));
+                Console.WriteLine("settled: " + State(inbox).Session.Log.Last());
             }
 
             await Task.Delay(TimeSpan.FromMinutes(2));
@@ -161,6 +199,9 @@ namespace Safehouse.Smoke
             await client.Login(name, "smoke-password");
             return client.Token;
         }
+
+        private static Profile Saved((byte[] Content, long Revision)? file) =>
+            ProfileSerializer.FromJson(ProfileMigrations.Upgrade(ProfileSerializer.Parse(Encoding.UTF8.GetString(file.Value.Content))));
 
         private static JObject Take(BlockingCollection<JObject> inbox) =>
             inbox.TryTake(out var message, _wait) ? message : throw new TimeoutException("No answer from the server.");

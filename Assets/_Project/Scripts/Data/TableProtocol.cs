@@ -15,6 +15,8 @@ namespace Safehouse.Data
     ///   { type: "sit", profile }             bring one of your characters (the save as it is now)
     ///   { type: "set", base, session }       the GM's change; refused if base is not the current version
     ///   { type: "act", command }             a player's action with their own token, rolled by the server
+    ///   { type: "settle", entries }          the GM closes the table; the server writes each character's result
+    ///                                        into its owner's cloud save (entries: token, status, xp, roubles, items)
     ///   { type: "leave" }
     /// Server → game:
     ///   { type: "state", code, version, role, gm, session, own: [tokenId], seats: { tokenId: player },
@@ -39,6 +41,50 @@ namespace Safehouse.Data
             new JObject { ["type"] = "set", ["base"] = version, ["session"] = GmSessionSerializer.ToJson(session) };
 
         public static JObject Leave() => new JObject { ["type"] = "leave" };
+
+        /// <summary>What the GM settles one character with.</summary>
+        public sealed class SettleEntry
+        {
+            public SettleEntry(string tokenId, string status, int xp, int roubles, IEnumerable<string> items)
+            {
+                TokenId = tokenId;
+                Status = status;
+                Xp = xp;
+                Roubles = roubles;
+                Items = (items ?? Enumerable.Empty<string>()).ToList();
+            }
+
+            public string TokenId { get; }
+            public string Status { get; }
+            public int Xp { get; }
+            public int Roubles { get; }
+            public IReadOnlyList<string> Items { get; }
+        }
+
+        public static JObject Settle(IEnumerable<SettleEntry> entries) => new JObject
+        {
+            ["type"] = "settle",
+            ["entries"] = new JArray(entries.Select(entry => new JObject
+            {
+                ["token"] = entry.TokenId,
+                ["status"] = entry.Status,
+                ["xp"] = entry.Xp,
+                ["roubles"] = entry.Roubles,
+                ["items"] = new JArray(entry.Items.ToArray()),
+            })),
+        };
+
+        public static IReadOnlyList<SettleEntry> SettleEntries(JToken raw)
+        {
+            if (!(raw is JArray entries) || entries.Count > 50)
+            {
+                throw new ValidationException("A settlement lists the characters it settles.");
+            }
+
+            return entries.OfType<JObject>().Select(entry => new SettleEntry(entry.Value<string>("token"), entry.Value<string>("status"),
+                Math.Min(1000, entry.Value<int?>("xp") ?? 0), Math.Min(100_000_000, entry.Value<int?>("roubles") ?? 0),
+                (entry["items"] as JArray ?? new JArray()).Take(100).Select(item => item.Value<string>()))).ToList();
+        }
 
         public static JObject Error(string message) => new JObject { ["type"] = "error", ["message"] = message };
 

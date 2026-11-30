@@ -199,6 +199,11 @@ namespace Safehouse.Data
                 throw new StorageException("A character's sheet cannot be changed while they are on an expedition.");
             }
 
+            if (Profile.Status == CharacterSheet.AtTable)
+            {
+                throw new StorageException("A character's sheet cannot be changed while they are at a GM table.");
+            }
+
             Commit(Profile.With(displayName: displayName, bio: bio, gundog: sheet ?? GundogSheet.Blank));
             return Profile;
         }

@@ -44,7 +44,7 @@ namespace Safehouse.Server
             var store = new Store(Path.GetFullPath(database, builder.Environment.ContentRootPath));
             builder.Services.AddSingleton(store);
             var catalog = CatalogLoader.Load();
-            var tables = new TableHub(store, GearLoader.Load(catalog), CombatLoader.Load().Rulebook);
+            var tables = new TableHub(store, GearLoader.Load(catalog), CombatLoader.Load().Rulebook, catalog);
             var app = builder.Build();
             app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
 

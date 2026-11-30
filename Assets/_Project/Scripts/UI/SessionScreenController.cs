@@ -301,28 +301,69 @@ namespace Safehouse.UI
         /// </summary>
         private async Task Connect()
         {
-            var folder = Session.Repository.DataFolder;
-            var link = CloudLink.Load(folder);
-            using (var client = new CloudClient(link.Server, link.Token))
-            {
-                var report = await new CloudSync(folder, client, link).Run();
-                if (report.ChangedHere)
-                {
-                    GearScreenController.Current?.ReloadFromDisk();
-                    LoadProfiles();
-                }
-
-                if (report.Conflicts.Count > 0 || report.Problems.Count > 0)
-                {
-                    throw new CloudException(report.Conflicts.Count > 0
-                        ? "Some saves changed both here and on the server. Choose which to keep on SETTINGS → CLOUD SAVE first."
-                        : string.Join("\n", report.Problems.Take(3)));
-                }
-            }
-
+            await SyncCloud();
+            var link = Link;
             _table = await TableClient.Connect(link.Server, link.Token);
             _table.Received += OnTable;
             _table.Closed += OnTableClosed;
+        }
+
+        private bool _syncing;
+
+        /// <summary>
+        /// Brings this PC's saves in step with the server (throws <see cref="CloudException"/> if a file changed on
+        /// both sides, or the sync failed) and reloads the open character if the server had news for it.
+        /// </summary>
+        private async Task SyncCloud()
+        {
+            var folder = Session.Repository.DataFolder;
+            var link = CloudLink.Load(folder);
+            _syncing = true;
+            try
+            {
+                using (var client = new CloudClient(link.Server, link.Token))
+                {
+                    var report = await new CloudSync(folder, client, link).Run();
+                    if (report.ChangedHere)
+                    {
+                        GearScreenController.Current?.ReloadFromDisk();
+                        LoadProfiles();
+                    }
+
+                    if (report.Conflicts.Count > 0 || report.Problems.Count > 0)
+                    {
+                        throw new CloudException(report.Conflicts.Count > 0
+                            ? "Some saves changed both here and on the server. Choose which to keep on SETTINGS → CLOUD SAVE first."
+                            : string.Join("\n", report.Problems.Take(3)));
+                    }
+                }
+            }
+            finally
+            {
+                _syncing = false;
+            }
+        }
+
+        /// <summary>
+        /// After the table wrote to this PC's characters on the server (sitting down locks them, settling writes the
+        /// result), fetch that at once instead of waiting for the next automatic sync.
+        /// </summary>
+        private async void SyncSoon()
+        {
+            if (_syncing || Session?.Repository == null)
+            {
+                return;
+            }
+
+            try
+            {
+                await SyncCloud();
+                Render();
+            }
+            catch (CloudException error)
+            {
+                Say(error.Message, bad: true);
+            }
         }
 
         /// <summary>The GM puts the open session on the server and gets a code for the players.</summary>
@@ -422,6 +463,8 @@ namespace Safehouse.UI
                     }
 
                     var before = _view?.Session.Log;
+                    var ownedBefore = _view?.Own.Count ?? 0;
+                    var closedBefore = _view?.Session.Closed ?? false;
                     if (before == null)
                     {
                         Say(""); // in: "Syncing and joining…" is done
@@ -438,6 +481,11 @@ namespace Safehouse.UI
                     if (_selectedId == null && IsPlayer)
                     {
                         _selectedId = view.Own.FirstOrDefault();
+                    }
+
+                    if (view.Own.Count > ownedBefore || (view.Session.Closed && !closedBefore))
+                    {
+                        SyncSoon(); // a character sat down (now locked) or the table was settled
                     }
 
                     if (!view.IsGm && before != null)
@@ -732,7 +780,8 @@ if (IsGm)
             }
 
             _left.Add(Caption(IsPlayer ? "BRING A CHARACTER" : "ADD A CHARACTER"));
-            var free = _profiles.Values.Where(profile => _session.Tokens.All(token => token.ProfileId != profile.ProfileId))
+            var free = _profiles.Values.Where(profile => _session.Tokens.All(token => token.ProfileId != profile.ProfileId)
+                    && (profile.Status != CharacterSheet.AtTable || Online))
                 .OrderBy(profile => profile.DisplayName).ToList();
             if (free.Count == 0)
             {
@@ -1238,17 +1287,15 @@ if (IsGm)
                 _right.Add(Caption("END OF SESSION"));
                 if (Online)
                 {
-                    _right.Add(Muted("Settling an online table is the next step; for now, play on and leave the table " +
-                        "when you stop - it stays on the server."));
+                    _right.Add(Muted("Settling writes each character's result into its player's save on the server; " +
+                        "their games pick it up on their next sync."));
                 }
-                else
+
+                _right.Add(Small("SETTLE THE SESSION", () =>
                 {
-                    _right.Add(Small("SETTLE THE SESSION", () =>
-                    {
-                        _settling = true;
-                        Render();
-                    }, primary: true));
-                }
+                    _settling = true;
+                    Render();
+                }, primary: true));
                 return;
             }
 
@@ -1985,12 +2032,43 @@ if (IsGm)
                 return;
             }
 
+            if (Online)
+            {
+                // the server writes every result into its owner's cloud save, all or none
+                _ = SendTable(TableProtocol.Settle(_session.Tokens.Where(token => token.IsPc).Select(token =>
+                {
+                    var choice = _settle.TryGetValue(token.TokenId, out var entry)
+                        ? entry
+                        : (Status: token.Out ? CharacterSheet.Downed : CharacterSheet.Active, Xp: 0, Roubles: 0);
+                    return new TableProtocol.SettleEntry(token.TokenId, choice.Status, choice.Xp, choice.Roubles,
+                        _rewards.TryGetValue(token.TokenId, out var items) ? items : null);
+                }).ToList()));
+                _settling = false;
+                _settle.Clear();
+                _rewards.Clear();
+                Say("Settling on the server…");
+                Render();
+                return;
+            }
+
             try
             {
+                var away = _session.Tokens.FirstOrDefault(token => token.IsPc && !session.Repository.Exists(token.ProfileId));
+                if (away != null)
+                {
+                    throw new ValidationException($"{away.Name} is not a character on this PC: this table was played online. " +
+                        "Open it online again to settle it.");
+                }
+
                 var settled = new List<string>();
                 foreach (var token in _session.Tokens.Where(token => token.IsPc))
                 {
                     var profile = session.Repository.Load(token.ProfileId);
+                    if (profile.Status == CharacterSheet.AtTable)
+                    {
+                        throw new ValidationException($"{profile.DisplayName} is at an online GM table; settle that table online.");
+                    }
+
                     if (profile.Status == CharacterSheet.OnExpedition)
                     {
                         throw new ValidationException($"{profile.DisplayName} is out on an expedition; bring them back first.");

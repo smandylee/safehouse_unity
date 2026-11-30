@@ -28,13 +28,15 @@ namespace Safehouse.Server
         private readonly Store _store;
         private readonly GearData _gear;
         private readonly GundogFightNumbers _rules;
+        private readonly IReadOnlyDictionary<string, ItemDefinition> _catalog;
         private readonly ConcurrentDictionary<string, Table> _tables = new ConcurrentDictionary<string, Table>();
 
-        public TableHub(Store store, GearData gear, GundogFightNumbers rules)
+        public TableHub(Store store, GearData gear, GundogFightNumbers rules, IReadOnlyDictionary<string, ItemDefinition> catalog)
         {
             _store = store;
             _gear = gear;
             _rules = rules;
+            _catalog = catalog;
         }
 
         private sealed class Table
@@ -48,9 +50,12 @@ namespace Safehouse.Server
             public readonly PythonRandom Random = PythonRandom.Create();
             public readonly List<Member> Members = new List<Member>();
 
-            /// <summary>Characters at the table by profile id: who owns each, and the save they brought.</summary>
-            public readonly Dictionary<string, (long Owner, string Player, Profile Profile)> Characters =
-                new Dictionary<string, (long, string, Profile)>();
+            /// <summary>
+            /// Characters at the table by profile id: who owns each, the save they brought, and the status they had
+            /// before sitting down (what they go back to if the GM takes them off the table unsettled).
+            /// </summary>
+            public readonly Dictionary<string, (long Owner, string Player, Profile Profile, string Prior)> Characters =
+                new Dictionary<string, (long, string, Profile, string)>();
 
             public GundogSheet SheetOf(SessionToken token) =>
                 token.ProfileId != null && Characters.TryGetValue(token.ProfileId, out var seat) ? seat.Profile.Gundog : null;
@@ -170,7 +175,35 @@ namespace Safehouse.Server
                                 .Concat(For(table, member)).ToList();
                         }
 
+                        if (session.Closed != table.Session.Closed)
+                        {
+                            throw new ValidationException("A table is closed by settling it.");
+                        }
+
+                        var gone = table.Session.Tokens.Where(token => token.ProfileId != null)
+                            .Select(token => token.ProfileId)
+                            .Except(session.Tokens.Where(token => token.ProfileId != null).Select(token => token.ProfileId))
+                            .ToList();
+                        foreach (var profileId in gone)
+                        {
+                            Release(table, profileId);
+                        }
+
                         return Commit(table, session);
+                    }
+                }
+
+                case "settle":
+                {
+                    var table = TableOf(member);
+                    lock (table.Gate)
+                    {
+                        if (member.User != table.GmUser)
+                        {
+                            throw new ValidationException("Only the GM settles the table.");
+                        }
+
+                        return Settle(table, TableProtocol.SettleEntries(message["entries"]));
                     }
                 }
 
@@ -233,23 +266,29 @@ namespace Safehouse.Server
             }
 
             var profile = ProfileSerializer.FromJson(ProfileMigrations.Upgrade(ProfileSerializer.Parse(Encoding.UTF8.GetString(file.Value.Content))));
-            table.Characters[profileId] = (owner.Value, _store.Name(owner.Value), profile);
+            // what they had before sitting is not known after a restart: downed is the safe guess (no free revival)
+            var prior = profile.Status == CharacterSheet.AtTable ? CharacterSheet.Downed : profile.Status;
+            table.Characters[profileId] = (owner.Value, _store.Name(owner.Value), profile, prior);
         }
 
         private List<(Member, JObject)> Sit(Member member, Profile profile)
         {
             var table = TableOf(member);
             var path = "saves/" + profile.ProfileId + ".json";
-            var bytes = ProfileSerializer.Serialize(profile);
-            CloudProtocol.Check(path, bytes);
+            CloudProtocol.Check(path, ProfileSerializer.Serialize(profile));
             if (profile.Status == CharacterSheet.OnExpedition)
             {
                 throw new ValidationException($"{profile.DisplayName} is out on an expedition; bring them back first.");
             }
 
-            _store.Overwrite(member.User, path, bytes); // the server now has the character as it came to the table
             lock (table.Gate)
             {
+                table.Characters.TryGetValue(profile.ProfileId, out var already);
+                if (profile.Status == CharacterSheet.AtTable && already.Profile == null)
+                {
+                    throw new ValidationException($"{profile.DisplayName} is at another GM table. That GM settles them or takes them off it.");
+                }
+
                 // Saves are each player's own, so two players can hold the same id (every early save folder began
                 // with the same sample character); a table can only tell its characters apart by id.
                 if (table.Characters.TryGetValue(profile.ProfileId, out var taken) && taken.Owner != member.User)
@@ -258,7 +297,11 @@ namespace Safehouse.Server
                         "the sample character). Bring another character, or make a new one on CHARACTER.");
                 }
 
-                table.Characters[profile.ProfileId] = (member.User, member.Name, profile);
+                // the character is the table's from now on: the save says so, and the owner's game syncs that
+                var prior = already.Profile != null ? already.Prior : profile.Status;
+                var seated = profile.With(status: CharacterSheet.AtTable);
+                _store.Overwrite(member.User, path, ProfileSerializer.Serialize(seated));
+                table.Characters[profile.ProfileId] = (member.User, member.Name, seated, prior);
                 if (table.Session.Tokens.Any(token => token.ProfileId == profile.ProfileId))
                 {
                     return Everyone(table); // already seated: only the sheet is refreshed
@@ -274,6 +317,69 @@ namespace Safehouse.Server
                 return Commit(table, table.Session.With(tokens: table.Session.Tokens.Concat(new[] { token }),
                     log: table.Session.Log.Concat(new[] { $"{token.Name} joins the table ({member.Name})." })));
             }
+        }
+
+        /// <summary>A character taken off the table unsettled goes back to how it sat down.</summary>
+        private void Release(Table table, string profileId)
+        {
+            if (!table.Characters.TryGetValue(profileId, out var seat))
+            {
+                return;
+            }
+
+            var path = "saves/" + profileId + ".json";
+            var profile = Current(seat.Owner, path) ?? seat.Profile;
+            if (profile.Status == CharacterSheet.AtTable)
+            {
+                _store.Overwrite(seat.Owner, path, ProfileSerializer.Serialize(profile.With(status: seat.Prior)));
+            }
+
+            table.Characters.Remove(profileId);
+        }
+
+        private Profile Current(long owner, string path)
+        {
+            var file = _store.Read(owner, path);
+            return file == null ? null
+                : ProfileSerializer.FromJson(ProfileMigrations.Upgrade(ProfileSerializer.Parse(Encoding.UTF8.GetString(file.Value.Content))));
+        }
+
+        /// <summary>
+        /// Closes the table: every player character's result (health from the token, the status the GM chose,
+        /// XP, roubles, items) is written into its owner's cloud save - all of them or, if one cannot be, none.
+        /// </summary>
+        private List<(Member, JObject)> Settle(Table table, IReadOnlyList<TableProtocol.SettleEntry> entries)
+        {
+            if (table.Session.Closed)
+            {
+                throw new ValidationException("This session is already settled.");
+            }
+
+            var results = new List<(long Owner, string Path, Profile After, string Line)>();
+            foreach (var token in table.Session.Tokens.Where(token => token.IsPc))
+            {
+                if (!table.Characters.TryGetValue(token.ProfileId, out var seat))
+                {
+                    throw new ValidationException($"{token.Name}'s save is not on the server. Their player brings them again, or remove them.");
+                }
+
+                var entry = entries.FirstOrDefault(candidate => candidate.TokenId == token.TokenId)
+                    ?? new TableProtocol.SettleEntry(token.TokenId, token.Out ? CharacterSheet.Downed : CharacterSheet.Active, 0, 0, null);
+                var path = "saves/" + token.ProfileId + ".json";
+                var profile = Current(seat.Owner, path) ?? seat.Profile;
+                var after = GmRules.Settle(profile, token, entry.Status, entry.Xp, entry.Roubles, entry.Items, _catalog);
+                var items = entry.Items.Count > 0 ? ", " + string.Join(", ", entry.Items.Select(item => _catalog[item].Name)) : "";
+                results.Add((seat.Owner, path, after,
+                    $"{after.DisplayName} ({seat.Player}): {entry.Status}, +{entry.Xp} XP, +{entry.Roubles:N0} roubles{items}."));
+            }
+
+            foreach (var (owner, path, after, _) in results)
+            {
+                _store.Overwrite(owner, path, ProfileSerializer.Serialize(after));
+            }
+
+            return Commit(table, table.Session.With(closed: true,
+                log: table.Session.Log.Concat(new[] { "— Session settled —" }).Concat(results.Select(result => result.Line))));
         }
 
         private List<(Member, JObject)> Commit(Table table, GmSession next)

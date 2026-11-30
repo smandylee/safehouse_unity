@@ -419,6 +419,10 @@ namespace Safehouse.UI
                 {
                     notice = "Out on an expedition. The sheet can be saved once they are back.";
                 }
+                else if (current.Status == CharacterSheet.AtTable)
+                {
+                    notice = "At a GM table. The sheet can be saved once the GM settles the session.";
+                }
                 else if (!current.Gundog.HasClass)
                 {
                     notice = "No class yet: fights by the old rules. Pick a class and save to switch to the rulebook.";

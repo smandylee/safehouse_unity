@@ -23,7 +23,14 @@ namespace Safehouse.Core
         public const string OnExpedition = "on_expedition";
         public const string Downed = "downed";
 
-        public static readonly IReadOnlyList<string> Statuses = new[] { Active, OnExpedition, Downed };
+        /// <summary>
+        /// Seated at an online GM table: the server set it when the character sat down, and settling the table (or
+        /// the GM taking them off it) ends it. Until then the character is the table's - no expeditions, trades,
+        /// stash or gear changes - so what the session writes back cannot clash with what was done alone.
+        /// </summary>
+        public const string AtTable = "at_table";
+
+        public static readonly IReadOnlyList<string> Statuses = new[] { Active, OnExpedition, Downed, AtTable };
 
         /// <summary>The game's own split of <see cref="MaxHealth"/>.</summary>
         public static readonly IReadOnlyList<KeyValuePair<string, int>> BodyPartMaxHealth = new[]

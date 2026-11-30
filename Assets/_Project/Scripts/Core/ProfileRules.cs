@@ -17,6 +17,8 @@ namespace Safehouse.Core
                     return $"{profile.DisplayName} is away on an expedition.";
                 case CharacterSheet.Downed:
                     return $"{profile.DisplayName} is downed.";
+                case CharacterSheet.AtTable:
+                    return $"{profile.DisplayName} is at a GM table until it is settled.";
                 default:
                     return null;
             }
@@ -28,7 +30,9 @@ namespace Safehouse.Core
         /// (Python require_not_downed).
         /// </summary>
         public static string GearEditError(Profile profile) =>
-            profile.Status == CharacterSheet.Downed ? $"{profile.DisplayName} is downed and cannot change gear." : null;
+            profile.Status == CharacterSheet.Downed ? $"{profile.DisplayName} is downed and cannot change gear."
+            : profile.Status == CharacterSheet.AtTable ? $"{profile.DisplayName} is at a GM table until it is settled."
+            : null;
 
         /// <summary>
         /// Every item must exist in the catalog, fit inside its grid without overlapping, and every instance id

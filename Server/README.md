@@ -46,7 +46,13 @@ SESSION → ONLINE (needs the cloud-save sign-in):
   cut-ins) play on every screen; music, sounds and pictures play where that PC has a file of the same name in
   its `media/` folder.
 - The server saves the session into the GM's cloud save after every change, and a table stays open (in memory)
-  while the server runs: a GM who drops just opens it again. Settling an online table is the next step.
+  while the server runs: a GM who drops just opens it again.
+- **Sitting down locks the character** (status `at_table` in its owner's cloud save, picked up by their game
+  at once): no expeditions, trades, stash, gear or sheet changes until the table is done with them.
+- **SETTLE** (GM) writes every character's result - health, active or downed, XP, roubles, items - straight
+  into each player's cloud save, all or none, and closes the table. Players' games sync it in right away.
+  A character the GM removes unsettled goes back to the status it sat down with (after a server restart,
+  when that is no longer known, to downed).
 
 The messages are documented in `Assets/_Project/Scripts/Data/TableProtocol.cs`.
 
