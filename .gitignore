@@ -52,3 +52,13 @@ crashlytics-build.properties
 # Rulebook captures and notes (copyrighted source, local only)
 /imagesetting/
 /rulebook/
+
+# Safehouse server (dotnet, outside Assets so Unity never imports it): keep its project files,
+# drop build output and the local database (it holds accounts and every player's saves).
+!/Server/**/*.csproj
+!/Server/*.sln
+/Server/**/bin/
+/Server/**/obj/
+/Server/**/*.db
+/Server/**/*.db-shm
+/Server/**/*.db-wal

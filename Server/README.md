@@ -1,0 +1,54 @@
+# Safehouse server
+
+Accounts, cloud saves, and (next) live GM sessions, kept in one SQLite file.
+It compiles the game's own rules (`Assets/_Project/Scripts/Core`) and save formats, so whatever it accepts
+the game can open.
+
+## Run it
+
+Needs the .NET 9 SDK.
+
+```
+cd Server/Safehouse.Server
+dotnet run
+```
+
+It listens on `http://localhost:5080` and creates `safehouse.db` next to the project (git-ignored: it holds
+every player's account and saves). Change either in `appsettings.json`, or on the command line:
+
+```
+dotnet run -- --urls http://0.0.0.0:5080 --Database D:/safehouse/safehouse.db
+```
+
+`0.0.0.0` lets other PCs connect. They need to reach this PC: same network, port forwarding of 5080, or a
+virtual LAN such as Tailscale. Until HTTPS is set up (deployment step), the connection is not encrypted, so
+use it only on networks you trust.
+
+## In the game
+
+SETTINGS → CLOUD SAVE: enter the server address, a name and a password, then CREATE ACCOUNT (first time) or
+SIGN IN. The data folder then syncs on sign-in, every two minutes, and on SYNC NOW.
+
+- Play keeps working without the server; changes upload on the next sync.
+- A file changed on two PCs since the last sync is never overwritten: the game asks which copy to keep, and
+  the other one is kept in the data folder's `recovery/`.
+- `cloud.json` in the data folder remembers the server, the sign-in, and what was last synced.
+
+## API (protocol 1)
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/health` | `{ protocol, server }` |
+| POST | `/api/register` | `{ name, password }` → 201, 409 if taken |
+| POST | `/api/login` | `{ name, password }` → `{ token, name }` |
+| POST | `/api/logout` | |
+| GET | `/api/files` | `[{ path, revision, hash, deleted }]` |
+| GET | `/api/files/{path}` | the file; header `X-Revision` |
+| PUT | `/api/files/{path}?base=N` | the file → `{ revision }`; 409 if N is not the current revision |
+| DELETE | `/api/files/{path}?base=N` | likewise |
+
+`/api/files` needs `Authorization: Bearer {token}`. Files that sync: `account.json`, `saves/<id>.json`,
+`expeditions/<id>.json`, `sessions/<id>.json`, up to 4 MB each.
+
+Passwords are stored as PBKDF2-SHA256 hashes and sign-in tokens as SHA-256 hashes; five wrong passwords in a
+row lock a name for a minute.

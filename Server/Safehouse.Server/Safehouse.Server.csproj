@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- The Safehouse server: accounts, cloud saves and (later) live GM sessions, kept in SQLite.
+       It compiles the game's own rules (Safehouse.Core) and save formats straight from Assets, so a file the
+       server accepts is one the game can open, and the rules exist once. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Safehouse.Server</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Assets\_Project\Scripts\Core\**\*.cs" Link="Shared\Core\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\..\Assets\_Project\Scripts\Data\Storage.cs" Link="Shared\Data\Storage.cs" />
+    <Compile Include="..\..\Assets\_Project\Scripts\Data\ProfileSerializer.cs" Link="Shared\Data\ProfileSerializer.cs" />
+    <Compile Include="..\..\Assets\_Project\Scripts\Data\ProfileMigrations.cs" Link="Shared\Data\ProfileMigrations.cs" />
+    <Compile Include="..\..\Assets\_Project\Scripts\Data\AccountSerializer.cs" Link="Shared\Data\AccountSerializer.cs" />
+    <Compile Include="..\..\Assets\_Project\Scripts\Data\ExpeditionSerializer.cs" Link="Shared\Data\ExpeditionSerializer.cs" />
+    <Compile Include="..\..\Assets\_Project\Scripts\Data\GmSessionStore.cs" Link="Shared\Data\GmSessionStore.cs" />
+    <Compile Include="..\..\Assets\_Project\Scripts\Data\CloudProtocol.cs" Link="Shared\Data\CloudProtocol.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.0" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+</Project>

@@ -299,6 +299,49 @@ namespace Safehouse.UI
             return null;
         }
 
+        /// <summary>
+        /// Reads the open character and the account again after something else rewrote them on disk (a cloud
+        /// sync). If the open character is gone - deleted on another machine - the first one left is opened.
+        /// Returns why it could not, or null.
+        /// </summary>
+        public string ReloadFromDisk()
+        {
+            if (_session?.Repository == null)
+            {
+                return null;
+            }
+
+            var notices = new List<string>();
+            try
+            {
+                if (!_session.Repository.Exists(_session.Profile.ProfileId))
+                {
+                    var first = _session.Characters(notices).FirstOrDefault();
+                    if (first == null)
+                    {
+                        return "No characters are left in this data folder.";
+                    }
+
+                    _session.Switch(first.ProfileId, notices);
+                }
+
+                _session.Reload(notices);
+            }
+            catch (StorageException error)
+            {
+                ShowMessage(error.Message);
+                return error.Message;
+            }
+
+            ApplyProfile();
+            if (notices.Count > 0)
+            {
+                ShowMessage(string.Join("\n", notices));
+            }
+
+            return null;
+        }
+
         private void CycleCharacter(int step)
         {
             var characters = _session.Characters();
