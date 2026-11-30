@@ -1,0 +1,9 @@
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
+skysafehouse.duckdns.org {
+	reverse_proxy 127.0.0.1:5080
+}

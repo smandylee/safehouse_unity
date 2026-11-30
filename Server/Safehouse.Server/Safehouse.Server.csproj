@@ -9,6 +9,8 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <RootNamespace>Safehouse.Server</RootNamespace>
+    <!-- a small shared machine: less memory matters more than throughput -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 

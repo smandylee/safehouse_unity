@@ -174,6 +174,19 @@ namespace Safehouse.Tests.EditMode
         }
 
         [Test]
+        public void OnlyThisPcIsReachedWithoutEncryption()
+        {
+            Assert.AreEqual("https://play.example.org/", CloudClient.Normalize("play.example.org"));
+            Assert.AreEqual("https://play.example.org:8443/", CloudClient.Normalize("https://play.example.org:8443/x?y"));
+            Assert.AreEqual("http://localhost:5080/", CloudClient.Normalize(" localhost:5080 "));
+            Assert.AreEqual("http://127.0.0.1:5080/", CloudClient.Normalize("http://127.0.0.1:5080"));
+            foreach (var bad in new[] { "http://play.example.org", "http://localhost.example.org", "http://192.168.0.5:5080", "ftp://localhost", "" })
+            {
+                Assert.Throws<CloudException>(() => CloudClient.Normalize(bad), bad);
+            }
+        }
+
+        [Test]
         public void TheServerOnlyTakesFilesTheGameCanOpen()
         {
             var folder = Folder();

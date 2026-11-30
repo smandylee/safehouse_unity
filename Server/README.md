@@ -17,12 +17,23 @@ It listens on `http://localhost:5080` and creates `safehouse.db` next to the pro
 every player's account and saves). Change either in `appsettings.json`, or on the command line:
 
 ```
-dotnet run -- --urls http://0.0.0.0:5080 --Database D:/safehouse/safehouse.db
+dotnet run -- --urls http://localhost:5081 --Database D:/safehouse/safehouse.db
 ```
 
-`0.0.0.0` lets other PCs connect. They need to reach this PC: same network, port forwarding of 5080, or a
-virtual LAN such as Tailscale. Until HTTPS is set up (deployment step), the connection is not encrypted, so
-use it only on networks you trust.
+The game only speaks plain HTTP to `localhost`; everyone else connects over HTTPS, through a proxy on the same
+machine (see Deploy). Do not open 5080 to the internet.
+
+Accounts need an invite code. `dotnet run -- invite 5` prints one good for five accounts, once.
+If a GM disappears with a player's character seated, stop the server and run `dotnet run -- release NAME`.
+
+## Deploy
+
+`deploy/` holds the systemd unit, the Caddy config (HTTPS) and the daily backup (kept 14 days in
+`/var/backups/safehouse`, on the same disk). Build here, not on a small server:
+
+```
+dotnet publish Safehouse.Server -c Release -r linux-x64 --self-contained -o publish
+```
 
 ## In the game
 
@@ -72,7 +83,7 @@ dotnet run -- join http://localhost:5080 CODE path/to/save.json  # a stand-in pl
 | Method | Path | |
 |---|---|---|
 | GET | `/api/health` | `{ protocol, server }` |
-| POST | `/api/register` | `{ name, password }` → 201, 409 if taken |
+| POST | `/api/register` | `{ name, password, invite }` → 201, 409 if taken, 403 without a valid invite |
 | POST | `/api/login` | `{ name, password }` → `{ token, name }` |
 | POST | `/api/logout` | |
 | GET | `/api/files` | `[{ path, revision, hash, deleted }]` |

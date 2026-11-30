@@ -1,0 +1,34 @@
+[Unit]
+Description=Safehouse game server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=safehouse
+Group=safehouse
+WorkingDirectory=/opt/safehouse/app
+ExecStart=/opt/safehouse/app/Safehouse.Server --urls http://127.0.0.1:5080 --Database /var/lib/safehouse/safehouse.db
+StateDirectory=safehouse
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=5
+# a 512 MB machine shared with another service: this one is stopped before it can starve that
+Environment=DOTNET_gcServer=0 DOTNET_GCHeapHardLimit=0x7000000 DOTNET_EnableDiagnostics=0 DOTNET_TieredPGO=0
+MemoryHigh=200M
+MemoryMax=260M
+OOMScoreAdjust=500
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

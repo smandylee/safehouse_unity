@@ -417,7 +417,19 @@ namespace Safehouse.UI
         }
 
         /// <summary>Brings one of this PC's characters to the table, as it is saved now.</summary>
-        private void SitOnline(Profile profile) => _ = SendTable(TableProtocol.Sit(profile));
+        private async void SitOnline(Profile profile)
+        {
+            try
+            {
+                await SyncCloud(); // the server's copy is what sits, so it must be this one
+                var now = Session.Repository.Load(profile.ProfileId);
+                await SendTable(TableProtocol.Sit(now));
+            }
+            catch (Exception error) when (error is CloudException || error is StorageException)
+            {
+                Say(error.Message, bad: true);
+            }
+        }
 
         private void LeaveOnline()
         {
@@ -460,6 +472,11 @@ namespace Safehouse.UI
                     {
                         Say("The table sent something this game cannot read: " + error.Message, bad: true);
                         return;
+                    }
+
+                    if (_view != null && _view.Code == view.Code && view.Version < _view.Version)
+                    {
+                        return; // an older state that arrived late
                     }
 
                     var before = _view?.Session.Log;
@@ -570,7 +587,8 @@ namespace Safehouse.UI
                 var quote = rest.IndexOf(" \"", StringComparison.Ordinal);
                 var file = quote < 0 ? rest : rest.Substring(0, quote);
                 var text = quote < 0 ? "" : rest.Substring(quote + 2).TrimEnd('"');
-                CutIn(file, text); // without the picture file the line still crosses the screen
+                // the line may hold anything a player typed: only a picture listed in the folder is ever opened
+                CutIn(MediaFiles("cutins", ImageTypes).Contains(file) ? file : null, text); // without the picture file the line still crosses the screen
             }
         }
 
@@ -1612,7 +1630,7 @@ if (IsGm)
         /// <summary>A picture and a line slide across the screen, hold, and fade.</summary>
         private void CutIn(string file, string text)
         {
-            var picture = LoadPicture(System.IO.Path.Combine(Media("cutins"), file));
+            var picture = file == null ? null : LoadPicture(System.IO.Path.Combine(Media("cutins"), file));
             var band = new VisualElement { pickingMode = PickingMode.Ignore };
             band.AddToClassList("cutin-band");
             var image = new VisualElement { pickingMode = PickingMode.Ignore };

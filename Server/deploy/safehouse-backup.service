@@ -1,0 +1,13 @@
+[Unit]
+Description=Back up the Safehouse database
+
+[Service]
+Type=oneshot
+User=safehouse
+Group=safehouse
+UMask=0077
+ExecStart=/usr/bin/python3 -I /opt/safehouse/backup.py
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+ReadWritePaths=/var/lib/safehouse /var/backups/safehouse

@@ -108,6 +108,77 @@ namespace Safehouse.Smoke
             var savePath = "saves/" + profile.ProfileId + ".json";
             Check(Saved(await playerCloud.Get(savePath)).Status == CharacterSheet.AtTable, "the seated character is locked (at_table) on the server");
 
+            // ---- attacks ----
+            async Task Refused(Func<Task> attempt, string what)
+            {
+                try
+                {
+                    await attempt();
+                    Check(false, what);
+                }
+                catch (CloudException error)
+                {
+                    Check(true, $"{what}: {error.Message}");
+                }
+            }
+
+            var revision = (await playerCloud.List()).Single(file => file.Path == savePath).Revision;
+            await Refused(() => playerCloud.Put(savePath, ProfileSerializer.Serialize(profile.With(money: 9999999)), revision), "a seated character cannot be overwritten");
+            await Refused(() => playerCloud.Put(savePath, null, revision), "or deleted");
+            await Refused(() => playerCloud.Put("saves/" + new string('a', 32) + ".json", ProfileSerializer.Serialize(
+                Profile.CreateNew(new string('a', 32), "Fake").With(status: CharacterSheet.AtTable)), 0), "a lock cannot be uploaded");
+            await Refused(async () => { using var c = new CloudClient(server); await c.Register("no_" + tag, "smoke-password", "WRONG"); }, "no account without an invite");
+
+            await player.Send(TableProtocol.Sit(profile.With(money: 9999999)));
+            State(playerInbox);
+            State(gmInbox);
+            Check(Saved(await playerCloud.Get(savePath)).Money == profile.Money, "sitting again cannot swap the sheet");
+
+            // a stranger builds a session around someone else's character: gets no save, and cannot settle it
+            var strangerToken = await Account(server, "st_" + tag);
+            var strangerInbox = new BlockingCollection<JObject>();
+            using (var stranger = await TableClient.Connect(server, strangerToken))
+            {
+                stranger.Received += strangerInbox.Add;
+                var stolen = GmSession.Create(Guid.NewGuid().ToString("N"), "Stolen", 24, 16, 2);
+                stolen = stolen.With(tokens: new[] { playerView.Session.Token(mine) });
+                await stranger.Send(TableProtocol.Open(stolen));
+                var strangerView = State(strangerInbox);
+                Check(strangerView.Profiles.Count == 0 && strangerView.Seats.Count == 0, "a stranger's session gets nobody's save");
+                await stranger.Send(TableProtocol.Settle(new[] { new TableProtocol.SettleEntry(mine, CharacterSheet.Downed, 0, 0, null) }));
+                Check(Take(strangerInbox).Value<string>("type") == "error", "and cannot settle them");
+                var copy = GmSession.Create(gmView.Session.SessionId, "Copy", 24, 16, 2).With(tokens: gmView.Session.Tokens);
+                await stranger.Send(TableProtocol.Open(copy));
+                Check(State(strangerInbox).Profiles.Count == 0, "not even with the GM's own session id");
+                await stranger.Send(TableProtocol.Join(gmView.Code));
+                State(strangerInbox);
+                State(playerInbox);
+                State(gmInbox);
+                await stranger.Send(TableProtocol.Act(new TableCommand(TableCommand.Move, mine, x: 5, y: 5)));
+                Check(Take(strangerInbox).Value<string>("type") == "error", "a stranger at the table cannot move them");
+                await stranger.Send(TableProtocol.Settle(new TableProtocol.SettleEntry[0]));
+                Check(Take(strangerInbox).Value<string>("type") == "error", "or settle the GM's table");
+                await stranger.Send(TableProtocol.Set(gmView.Version, gmView.Session));
+                Check(Take(strangerInbox).Value<string>("type") == "error", "or change it");
+            }
+
+            var victim = TableProtocol.Set(gmView.Version, gmView.Session);
+            var tokens = (JArray)victim["session"]["tokens"];
+            var twin = (JObject)tokens.First(entry => (entry.Value<string>("id") ?? entry.Value<string>("token_id")) == mine).DeepClone();
+            twin[twin.ContainsKey("id") ? "id" : "token_id"] = Guid.NewGuid().ToString("N");
+            twin["x"] = 20;
+            twin["y"] = 10;
+            tokens.Add(twin);
+            await gm.Send(victim);
+            var twinAnswer = Take(gmInbox);
+            Check(twinAnswer.Value<string>("type") == "error", $"a GM cannot give a character a second token: {twinAnswer.Value<string>("message")}");
+            using (var strangerCloud = new CloudClient(server, strangerToken))
+            {
+                Check(await strangerCloud.Get(savePath) == null, "files are per player: a stranger reads nothing at that path");
+            }
+
+            Check(Saved(await playerCloud.Get(savePath)).Status == CharacterSheet.AtTable, "after all that the character is as it was");
+
             // taken off the table unsettled, it goes back to how it sat down; brought back, it is locked again
             await gm.Send(TableProtocol.Set(gmView.Version, gmView.Session.With(tokens: gmView.Session.Tokens.Where(seated => seated.TokenId != mine))));
             State(playerInbox);
@@ -195,7 +266,7 @@ namespace Safehouse.Smoke
         {
             using var client = new CloudClient(server);
             await client.Check();
-            await client.Register(name, "smoke-password");
+            await client.Register(name, "smoke-password", Environment.GetEnvironmentVariable("SAFEHOUSE_INVITE"));
             await client.Login(name, "smoke-password");
             return client.Token;
         }

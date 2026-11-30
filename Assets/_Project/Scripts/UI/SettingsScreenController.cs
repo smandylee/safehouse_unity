@@ -27,6 +27,7 @@ namespace Safehouse.UI
         private string _server = "localhost:5080";
         private string _name = "";
         private string _password = "";
+        private string _invite = "";
         private string _cloudMessage = "";
         private bool _cloudBad;
         private bool _busy;
@@ -167,6 +168,8 @@ namespace Safehouse.UI
                 card.Add(Field(_name.Length == 0 ? link.Player ?? "" : _name, value => _name = value));
                 card.Add(Text("PASSWORD", "text-label"));
                 card.Add(Field("", value => _password = value, password: true));
+                card.Add(Text("INVITE CODE  ·  only to create an account", "text-label"));
+                card.Add(Field(_invite, value => _invite = value));
                 var row = Row();
                 row.Add(Button("SIGN IN", () => _ = SignIn(register: false), primary: true));
                 row.Add(Button("CREATE ACCOUNT", () => _ = SignIn(register: true)));
@@ -208,15 +211,17 @@ namespace Safehouse.UI
             var folder = DataFolder;
             var name = (_name ?? "").Trim();
             var password = _password ?? "";
+            var server = _server; // drawing the panel again puts the remembered address back in the field
+            var invite = _invite;
             Busy("Connecting…");
             try
             {
-                using (var client = new CloudClient(_server))
+                using (var client = new CloudClient(server))
                 {
                     await client.Check();
                     if (register)
                     {
-                        await client.Register(name, password);
+                        await client.Register(name, password, invite);
                     }
 
                     var player = await client.Login(name, password);

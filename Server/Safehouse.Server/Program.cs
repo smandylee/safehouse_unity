@@ -4,10 +4,12 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading.RateLimiting;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.DependencyInjection;
 using Safehouse.Core;
 using Safehouse.Data;
@@ -20,7 +22,7 @@ namespace Safehouse.Server
     ///
     /// HTTP API (version <see cref="CloudProtocol.Version"/>), JSON unless noted:
     ///   GET    /api/health                      → { protocol, server }
-    ///   POST   /api/register  { name, password } → 201, or 409 if the name is taken
+    ///   POST   /api/register  { name, password, invite } → 201, or 409 if the name is taken
     ///   POST   /api/login     { name, password } → { token, name }
     ///   POST   /api/logout                      (Bearer token)
     ///   GET    /api/files                       → [{ path, revision, hash, deleted }]
@@ -42,17 +44,44 @@ namespace Safehouse.Server
             builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = CloudProtocol.MaxBytes + 1024);
             var database = builder.Configuration["Database"] ?? "safehouse.db";
             var store = new Store(Path.GetFullPath(database, builder.Environment.ContentRootPath));
+            if (args.Length > 0 && args[0] == "invite")
+            {
+                var uses = args.Length > 1 && int.TryParse(args[1], out var count) ? Math.Clamp(count, 1, 100) : 1;
+                Console.WriteLine($"Invite code for {uses} account(s), shown only now: {store.Invite(uses)}");
+                return;
+            }
+
+            if (args.Length > 1 && args[0] == "release")
+            {
+                Console.WriteLine($"Released {TableHub.Release(store, args[1])} character(s). Run this with the server stopped.");
+                return;
+            }
+
+            var open = builder.Configuration["OpenRegistration"] == "true";
             builder.Services.AddSingleton(store);
+            // Behind the HTTPS proxy on this machine the caller is in X-Forwarded-For (trusted from loopback only).
+            builder.Services.Configure<ForwardedHeadersOptions>(options => options.ForwardedHeaders = ForwardedHeaders.XForwardedFor);
+            // Signing in hashes a password, which is slow on purpose: ten tries a minute per address, in or up.
+            builder.Services.AddRateLimiter(options =>
+            {
+                options.RejectionStatusCode = 429;
+                options.AddPolicy("accounts", context => RateLimitPartition.GetFixedWindowLimiter(
+                    context.Connection.RemoteIpAddress?.ToString() ?? "?",
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+            });
             var catalog = CatalogLoader.Load();
             var tables = new TableHub(store, GearLoader.Load(catalog), CombatLoader.Load().Rulebook, catalog);
             var app = builder.Build();
+            app.UseForwardedHeaders();
+            app.UseRouting();
+            app.UseRateLimiter();
             app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
 
             app.MapGet("/api/health", () => Results.Json(new { protocol = CloudProtocol.Version, server = "safehouse" }));
 
             app.MapPost("/api/register", async (HttpRequest request) =>
             {
-                var (name, password) = await Credentials(request);
+                var (name, password, invite) = await Credentials(request);
                 if (name == null || !NamePattern.IsMatch(name))
                 {
                     return Problem(400, "A name is 3 to 24 letters, digits, '-' or '_'.");
@@ -63,20 +92,26 @@ namespace Safehouse.Server
                     return Problem(400, "A password is 8 to 128 characters.");
                 }
 
-                return store.Register(name, password)
-                    ? Results.Json(new { name }, statusCode: 201)
-                    : Problem(409, "That name is taken.");
-            });
+                var refused = store.Register(name, password, invite, open);
+                return refused == null ? Results.Json(new { name }, statusCode: 201)
+                    : Problem(refused.StartsWith("That name", StringComparison.Ordinal) ? 409 : 403, refused);
+            }).RequireRateLimiting("accounts");
 
             app.MapPost("/api/login", async (HttpRequest request) =>
             {
-                var (name, password) = await Credentials(request);
-                if (name == null || password == null)
+                var (name, password, _) = await Credentials(request);
+                if (name == null || name.Length > 24 || password == null || password.Length > 128)
                 {
                     return Problem(400, "Send a name and a password.");
                 }
 
-                var key = name.ToLowerInvariant();
+                // per address, so nobody can lock a friend out by guessing at their name
+                var key = request.HttpContext.Connection.RemoteIpAddress + "|" + name.ToLowerInvariant();
+                if (Failures.Count > 10000)
+                {
+                    Failures.Clear();
+                }
+
                 if (Failures.TryGetValue(key, out var failed) && failed.Count >= 5
                     && DateTimeOffset.UtcNow - failed.Since < TimeSpan.FromMinutes(1))
                 {
@@ -93,7 +128,7 @@ namespace Safehouse.Server
 
                 Failures.TryRemove(key, out _);
                 return Results.Json(new { token, name = store.Who(token)?.Name ?? name });
-            });
+            }).RequireRateLimiting("accounts");
 
             app.MapPost("/api/logout", (HttpRequest request) =>
             {
@@ -155,13 +190,24 @@ namespace Safehouse.Server
                 try
                 {
                     CloudProtocol.Check(path, bytes);
+                    // only the server locks a character; an uploaded lock would be one nothing ever ends
+                    if (path.StartsWith("saves/", StringComparison.Ordinal) && ProfileSerializer.FromJson(ProfileMigrations.Upgrade(
+                        ProfileSerializer.Parse(System.Text.Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF')))).Status == CharacterSheet.AtTable)
+                    {
+                        return Problem(423, "That character is marked as at a GM table; use the server's copy.");
+                    }
+
+                    if (!store.HasRoom(user.Value.Id, path, bytes.Length))
+                    {
+                        return Problem(413, "Your cloud save is full.");
+                    }
                 }
                 catch (ValidationException error)
                 {
                     return Problem(400, error.Message);
                 }
 
-                return Written(store.Write(user.Value.Id, path, bytes, @base ?? 0));
+                return TryWrite(store, user.Value.Id, path, bytes, @base ?? 0);
             });
 
             app.MapDelete("/api/files/{**path}", (HttpRequest request, string path, long? @base) =>
@@ -173,7 +219,7 @@ namespace Safehouse.Server
                 }
 
                 return CloudProtocol.IsSyncable(path)
-                    ? Written(store.Write(user.Value.Id, path, null, @base ?? 0))
+                    ? TryWrite(store, user.Value.Id, path, null, @base ?? 0)
                     : Problem(400, "Not a file that syncs.");
             });
 
@@ -200,6 +246,18 @@ namespace Safehouse.Server
             app.Run();
         }
 
+        private static IResult TryWrite(Store store, long user, string path, byte[] bytes, long expected)
+        {
+            try
+            {
+                return Written(store.Write(user, path, bytes, expected));
+            }
+            catch (StorageException error)
+            {
+                return Problem(423, error.Message);
+            }
+        }
+
         private static IResult Written((bool Written, long Revision) result) =>
             Results.Json(new { revision = result.Revision }, statusCode: result.Written ? 200 : 409);
 
@@ -211,18 +269,19 @@ namespace Safehouse.Server
             return header.StartsWith("Bearer ", StringComparison.Ordinal) ? header.Substring(7).Trim() : null;
         }
 
-        private static async Task<(string Name, string Password)> Credentials(HttpRequest request)
+        private static async Task<(string Name, string Password, string Invite)> Credentials(HttpRequest request)
         {
             try
             {
                 using var document = await JsonDocument.ParseAsync(request.Body);
                 var root = document.RootElement;
-                return (root.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString().Trim() : null,
-                    root.TryGetProperty("password", out var password) && password.ValueKind == JsonValueKind.String ? password.GetString() : null);
+                string Text(string key) => root.ValueKind == JsonValueKind.Object && root.TryGetProperty(key, out var value)
+                    && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+                return (Text("name")?.Trim(), Text("password"), Text("invite"));
             }
             catch (JsonException)
             {
-                return (null, null);
+                return (null, null, null);
             }
         }
 

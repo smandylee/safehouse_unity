@@ -41,7 +41,7 @@ namespace Safehouse.Data
         public CloudClient(string server, string token = null)
         {
             Server = Normalize(server);
-            _http = new HttpClient { BaseAddress = new Uri(Server), Timeout = TimeSpan.FromSeconds(20) };
+            _http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri(Server), Timeout = TimeSpan.FromSeconds(20) };
             Token = token;
         }
 
@@ -53,7 +53,7 @@ namespace Safehouse.Data
             set => _http.DefaultRequestHeaders.Authorization = string.IsNullOrEmpty(value) ? null : new AuthenticationHeaderValue("Bearer", value);
         }
 
-        /// <summary>"192.168.0.5:5080" → "http://192.168.0.5:5080/". Throws <see cref="CloudException"/> for nonsense.</summary>
+        /// <summary>"play.example.org" → "https://play.example.org/", "localhost:5080" → "http://localhost:5080/". Throws <see cref="CloudException"/> for nonsense.</summary>
         public static string Normalize(string server)
         {
             var text = (server ?? "").Trim();
@@ -64,7 +64,9 @@ namespace Safehouse.Data
 
             if (!text.Contains("://"))
             {
-                text = "http://" + text;
+                // only this PC is reached in the clear; anything else carries a password over the internet
+                var bare = Uri.TryCreate("http://" + text, UriKind.Absolute, out var guess) && guess.IsLoopback;
+                text = (bare ? "http://" : "https://") + text;
             }
 
             if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || (uri.Scheme != "http" && uri.Scheme != "https"))
@@ -72,7 +74,12 @@ namespace Safehouse.Data
                 throw new CloudException($"'{server}' is not a server address.");
             }
 
-            return uri.GetLeftPart(UriPartial.Authority) + "/";
+            if (uri.Scheme == "http" && !uri.IsLoopback)
+            {
+                throw new CloudException("Use https:// - without it your password and saves travel unencrypted.");
+            }
+
+            return uri.Scheme + "://" + uri.Authority + "/"; // never the user:password part of an address
         }
 
         public async Task Check()
@@ -89,8 +96,8 @@ namespace Safehouse.Data
             }
         }
 
-        public Task Register(string name, string password) =>
-            Send(HttpMethod.Post, "api/register", Credentials(name, password));
+        public Task Register(string name, string password, string invite) =>
+            Send(HttpMethod.Post, "api/register", Credentials(name, password, invite));
 
         /// <summary>Signs in and keeps the token; returns the name as the server spells it.</summary>
         public async Task<string> Login(string name, string password)
@@ -139,8 +146,8 @@ namespace Safehouse.Data
             return (response.StatusCode != HttpStatusCode.Conflict, revision);
         }
 
-        private static HttpContent Credentials(string name, string password) =>
-            new StringContent(new JObject { ["name"] = name ?? "", ["password"] = password ?? "" }.ToString(Formatting.None),
+        private static HttpContent Credentials(string name, string password, string invite = null) =>
+            new StringContent(new JObject { ["name"] = name ?? "", ["password"] = password ?? "", ["invite"] = invite ?? "" }.ToString(Formatting.None),
                 Encoding.UTF8, "application/json");
 
         private async Task<HttpResponseMessage> Send(HttpMethod method, string path, HttpContent content = null,
