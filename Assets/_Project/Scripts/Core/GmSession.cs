@@ -45,8 +45,9 @@ namespace Safehouse.Core
             string weaponClass, string caliber, int armorClass, int x, int y, int durability, int maxDurability,
             int lightWound = 0, int seriousWound = 0, int shock = 0, IEnumerable<string> bleeds = null,
             bool dazed = false, bool unconscious = false, bool dead = false, bool lethalPassed = false,
-            string moving = null, IEnumerable<string> artsUsed = null)
+            string moving = null, IEnumerable<string> artsUsed = null, string image = null)
         {
+            Image = string.IsNullOrEmpty(image) ? null : Validate.Text(image, "Token image", 120);
             Moving = string.IsNullOrEmpty(moving) ? GmRules.Still : moving;
             if (!GmRules.MoveNames.Contains(Moving))
             {
@@ -118,6 +119,9 @@ namespace Safehouse.Core
         /// <summary>Arts (<see cref="GundogArtPick.Key"/>) the GM has marked as spent this mission.</summary>
         public IReadOnlyList<string> ArtsUsed { get; }
 
+        /// <summary>A picture file in the save folder's media/tokens, or null for the initials.</summary>
+        public string Image { get; }
+
         public bool IsPc => ProfileId != null;
         public bool Out => Dead || Unconscious;
 
@@ -128,7 +132,8 @@ namespace Safehouse.Core
             int? durability = null, int? maxDurability = null, int? lightWound = null, int? seriousWound = null,
             int? shock = null, IEnumerable<string> bleeds = null, bool? dazed = null, bool? unconscious = null,
             bool? dead = null, bool? lethalPassed = null, string weaponClass = null, string caliber = null,
-            int? armorClass = null, bool clearWeapon = false, string moving = null, IEnumerable<string> artsUsed = null)
+            int? armorClass = null, bool clearWeapon = false, string moving = null, IEnumerable<string> artsUsed = null,
+            string image = null)
         {
             var max = maxDurability ?? MaxDurability;
             return new SessionToken(TokenId, name ?? Name, side ?? Side, ProfileId, NpcLevel,
@@ -136,7 +141,7 @@ namespace Safehouse.Core
                 armorClass ?? ArmorClass, x ?? X, y ?? Y, Math.Min(max, durability ?? Durability), max,
                 lightWound ?? LightWound, seriousWound ?? SeriousWound, shock ?? Shock, bleeds ?? Bleeds,
                 dazed ?? Dazed, unconscious ?? Unconscious, dead ?? Dead, lethalPassed ?? LethalPassed,
-                moving ?? Moving, artsUsed ?? ArtsUsed);
+                moving ?? Moving, artsUsed ?? ArtsUsed, image == null ? Image : image);
         }
     }
 
@@ -147,7 +152,7 @@ namespace Safehouse.Core
     /// </summary>
     public sealed class GmSession
     {
-        public const int SchemaVersion = 5;
+        public const int SchemaVersion = 6;
         public const int MaxSize = 60;
         public const int MaxTokens = 60;
         public const int MaxLog = 400;

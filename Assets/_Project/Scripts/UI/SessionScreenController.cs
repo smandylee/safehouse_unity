@@ -53,6 +53,16 @@ namespace Safehouse.UI
         private int _width = 24;
         private int _height = 16;
         private string _itemSearch = "";
+        private UnityEngine.AudioSource _music;
+        private UnityEngine.AudioSource _effects;
+        private string _playing;
+        private string _cutinText = "";
+        private float _volume = 0.6f;
+        private VisualElement _overlay;
+        private string _speakerId;
+        private TextField _chat;
+        private DropdownField _speaker;
+        private readonly Dictionary<string, UnityEngine.Texture2D> _pictures = new Dictionary<string, UnityEngine.Texture2D>();
         private bool _area;
         private bool _urban = true;
         private int _light;
@@ -104,6 +114,33 @@ namespace Safehouse.UI
             _root.Q<Button>("navtab-scavenge").clicked += () => ScreenNavigator.Go("scavenge");
             _root.Q<Button>("navtab-quests").clicked += () => ScreenNavigator.Go("quests");
             _root.Q<Button>("navtab-settings").clicked += () => ScreenNavigator.Go("settings");
+            var chatRow = Row();
+            chatRow.AddToClassList("session-chat");
+            _speaker = new DropdownField(new List<string> { "GM" }, 0);
+            _speaker.AddToClassList("sheet-dropdown");
+            _speaker.style.width = 140;
+            chatRow.Add(_speaker);
+            _chat = new TextField { maxLength = 300 };
+            _chat.AddToClassList("sheet-input");
+            _chat.style.flexGrow = 1;
+            _chat.RegisterCallback<KeyDownEvent>(key =>
+            {
+                if (key.keyCode == UnityEngine.KeyCode.Return || key.keyCode == UnityEngine.KeyCode.KeypadEnter)
+                {
+                    Send();
+                }
+            }, TrickleDown.TrickleDown);
+            chatRow.Add(_chat);
+            chatRow.Add(Small("SEND", Send, primary: true));
+            _log.parent.Add(chatRow);
+            _music = gameObject.AddComponent<UnityEngine.AudioSource>();
+            _music.loop = true;
+            _music.playOnAwake = false;
+            _effects = gameObject.AddComponent<UnityEngine.AudioSource>();
+            _effects.playOnAwake = false;
+            _overlay = new VisualElement { pickingMode = PickingMode.Ignore };
+            _overlay.AddToClassList("stage-overlay");
+            _root.Q(className: "gear-root").Add(_overlay);
             ScreenNavigator.Register("session", Show, Hide);
             Hide();
         }
@@ -117,7 +154,12 @@ namespace Safehouse.UI
             Render();
         }
 
-        private void Hide() => _root.style.display = DisplayStyle.None;
+        private void Hide()
+        {
+            _root.style.display = DisplayStyle.None;
+            _music?.Stop();
+            _playing = null;
+        }
 
         // ---- data ----
 
@@ -519,7 +561,15 @@ namespace Safehouse.UI
                 piece.style.borderTopRightRadius = radius;
                 piece.style.borderBottomLeftRadius = radius;
                 piece.style.borderBottomRightRadius = radius;
-                var initials = new Label(Initials(token.Name)) { pickingMode = PickingMode.Ignore };
+                var face = Picture(token.Image);
+                if (face != null)
+                {
+                    piece.style.backgroundImage = new StyleBackground(face);
+                    BackgroundScale.Set(piece.style, UnityEngine.ScaleMode.ScaleAndCrop);
+                    piece.AddToClassList("board-token-picture");
+                }
+
+                var initials = new Label(face == null ? Initials(token.Name) : "") { pickingMode = PickingMode.Ignore };
                 initials.AddToClassList("board-token-label");
                 initials.style.fontSize = Math.Max(8, size / 3);
                 piece.Add(initials);
@@ -617,8 +667,94 @@ namespace Safehouse.UI
             }
         }
 
+        /// <summary>Says the chat line as the chosen speaker, or rolls it if it is a command.</summary>
+        private void Send()
+        {
+            var text = _chat.value;
+            if (string.IsNullOrWhiteSpace(text) || _session == null)
+            {
+                return;
+            }
+
+            var speaker = _speakerId;
+            Change(session => GmChat.Say(session, speaker, text, SheetOf, Rules, _random));
+            _chat.SetValueWithoutNotify("");
+            _chat.schedule.Execute(() => _chat.Focus());
+        }
+
+        private void RenderSpeakers()
+        {
+            var tokens = _session?.Tokens.ToList() ?? new List<SessionToken>();
+            var names = new List<string> { "GM" };
+            names.AddRange(tokens.Select(token => token.Name));
+            _speaker.choices = names;
+            var index = tokens.FindIndex(token => token.TokenId == _speakerId);
+            if (index < 0)
+            {
+                _speakerId = null;
+            }
+
+            _speaker.SetValueWithoutNotify(names[index + 1]);
+            _speaker.UnregisterValueChangedCallback(OnSpeaker);
+            _speaker.RegisterValueChangedCallback(OnSpeaker);
+        }
+
+        private void OnSpeaker(ChangeEvent<string> change)
+        {
+            var index = _speaker.index;
+            var tokens = _session?.Tokens.ToList() ?? new List<SessionToken>();
+            _speakerId = index <= 0 || index > tokens.Count ? null : tokens[index - 1].TokenId;
+        }
+
+        /// <summary>The save folder's media/tokens: pictures a token can wear.</summary>
+        private static string MediaFolder =>
+            Session?.Repository == null ? null : System.IO.Path.Combine(Session.Repository.DataFolder, "media", "tokens");
+
+        private static List<string> PictureFiles()
+        {
+            var folder = MediaFolder;
+            if (folder == null || !System.IO.Directory.Exists(folder))
+            {
+                return new List<string>();
+            }
+
+            return System.IO.Directory.GetFiles(folder)
+                .Where(path => path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+                    || path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
+                    || path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase))
+                .Select(System.IO.Path.GetFileName).OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        private UnityEngine.Texture2D Picture(string file)
+        {
+            if (string.IsNullOrEmpty(file) || MediaFolder == null)
+            {
+                return null;
+            }
+
+            if (_pictures.TryGetValue(file, out var cached))
+            {
+                return cached;
+            }
+
+            UnityEngine.Texture2D texture = null;
+            var path = System.IO.Path.Combine(MediaFolder, System.IO.Path.GetFileName(file));
+            if (System.IO.File.Exists(path))
+            {
+                texture = new UnityEngine.Texture2D(2, 2);
+                if (!UnityEngine.ImageConversion.LoadImage(texture, System.IO.File.ReadAllBytes(path)))
+                {
+                    texture = null;
+                }
+            }
+
+            _pictures[file] = texture;
+            return texture;
+        }
+
         private void RenderLog()
         {
+            RenderSpeakers();
             _log.Clear();
             if (_session == null)
             {
@@ -630,6 +766,9 @@ namespace Safehouse.UI
                 var label = new Label(line);
                 label.AddToClassList("session-log-line");
                 label.EnableInClassList("session-log-head", line.StartsWith("—", StringComparison.Ordinal));
+                label.EnableInClassList("session-log-secret", line.StartsWith(GmChat.SecretMark, StringComparison.Ordinal));
+                label.EnableInClassList("session-log-say", !line.StartsWith(" ", StringComparison.Ordinal)
+                    && line.Contains(": ") && !line.Contains("% → "));
                 _log.Add(label);
             }
 
@@ -659,6 +798,7 @@ namespace Safehouse.UI
                 _rightTitle.text = "TABLE";
                 _right.Add(Muted("Click a token on the board or in the list. MOVE moves the selected token; TARGET " +
                     "picks who it attacks; WALL / COVER paint the map (cover is −20% to hit)."));
+                RenderStage();
                 RenderNotes();
                 RenderArea();
                 RenderTrs();
@@ -765,6 +905,22 @@ namespace Safehouse.UI
             }
 
             RenderDice();
+            _right.Add(Caption("PICTURE"));
+            var files = PictureFiles();
+            if (files.Count == 0)
+            {
+                _right.Add(Muted("Put .png / .jpg files in " + (MediaFolder ?? "media/tokens") + " to give tokens pictures."));
+            }
+            else
+            {
+                var pictures = new DropdownField(new[] { "Initials" }.Concat(files).ToList(), Math.Max(0, files.IndexOf(token.Image) + 1));
+                pictures.AddToClassList("sheet-dropdown");
+                pictures.style.width = StyleKeyword.Auto;
+                pictures.RegisterValueChangedCallback(_ => Change(session => session.Replace(
+                    session.Token(token.TokenId).With(image: pictures.index <= 0 ? "" : files[pictures.index - 1]))));
+                _right.Add(pictures);
+            }
+
             _right.Add(Caption("GM"));
             var gm = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap } };
             gm.Add(Small(token.Side == SessionToken.Party ? "MAKE ENEMY" : "MAKE ALLY", () => Change(session =>
@@ -776,6 +932,210 @@ namespace Safehouse.UI
                     log: session.Log.Concat(new[] { $"{token.Name} leaves the table." })));
             }));
             _right.Add(gm);
+        }
+
+        // ---- staging: music, sound effects, cut-ins and screen effects ----
+
+        private static string Media(string kind) =>
+            Session?.Repository == null ? null : System.IO.Path.Combine(Session.Repository.DataFolder, "media", kind);
+
+        private static List<string> MediaFiles(string kind, params string[] extensions)
+        {
+            var folder = Media(kind);
+            if (folder == null || !System.IO.Directory.Exists(folder))
+            {
+                return new List<string>();
+            }
+
+            return System.IO.Directory.GetFiles(folder)
+                .Where(path => extensions.Any(extension => path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)))
+                .Select(System.IO.Path.GetFileName).OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        private static readonly string[] AudioTypes = { ".ogg", ".wav", ".mp3" };
+        private static readonly string[] ImageTypes = { ".png", ".jpg", ".jpeg" };
+
+        /// <summary>The GM's stage: background music, a sound effect, a cut-in with a line, and screen effects.</summary>
+        private void RenderStage()
+        {
+            _right.Add(Caption("STAGE"));
+            var tracks = MediaFiles("bgm", AudioTypes);
+            var effects = MediaFiles("sfx", AudioTypes);
+            var cutins = MediaFiles("cutins", ImageTypes);
+            if (tracks.Count + effects.Count + cutins.Count == 0)
+            {
+                _right.Add(Muted("Put music in " + (Media("bgm") ?? "media/bgm") + ", sounds in media/sfx and cut-in " +
+                    "pictures in media/cutins (ogg / wav / mp3, png / jpg)."));
+            }
+
+            if (tracks.Count > 0)
+            {
+                var row = Row();
+                var pick = new DropdownField(tracks, Math.Max(0, tracks.IndexOf(_playing)));
+                pick.AddToClassList("sheet-dropdown");
+                pick.style.width = 150;
+                row.Add(pick);
+                row.Add(Small("PLAY", () => Stage($"BGM: {tracks[Math.Max(0, pick.index)]}",
+                    () => PlayMusic(tracks[Math.Max(0, pick.index)])), primary: true));
+                row.Add(Small("STOP", () => Stage("BGM stops.", () =>
+                {
+                    _music.Stop();
+                    _playing = null;
+                })));
+                _right.Add(row);
+                var volume = Row();
+                volume.Add(Tag("VOLUME", "text-label"));
+                volume.Add(new VisualElement { style = { flexGrow = 1 } });
+                volume.Add(Step("−", () => SetVolume(_volume - 0.1f)));
+                volume.Add(Tag(((int)Math.Round(_volume * 100)).ToString() + "%", "stepper-value"));
+                volume.Add(Step("+", () => SetVolume(_volume + 0.1f)));
+                _right.Add(volume);
+            }
+
+            if (effects.Count > 0)
+            {
+                var row = Row();
+                var pick = new DropdownField(effects, 0);
+                pick.AddToClassList("sheet-dropdown");
+                pick.style.width = 150;
+                row.Add(pick);
+                row.Add(Small("SOUND", () => Stage($"Sound: {effects[Math.Max(0, pick.index)]}",
+                    () => PlayEffect(effects[Math.Max(0, pick.index)]))));
+                _right.Add(row);
+            }
+
+            if (cutins.Count > 0)
+            {
+                var row = Row();
+                var pick = new DropdownField(cutins, 0);
+                pick.AddToClassList("sheet-dropdown");
+                pick.style.width = 150;
+                row.Add(pick);
+                var line = new TextField { value = _cutinText, maxLength = 80 };
+                line.AddToClassList("sheet-input");
+                line.style.flexGrow = 1;
+                line.RegisterValueChangedCallback(change => _cutinText = change.newValue);
+                row.Add(line);
+                _right.Add(row);
+                _right.Add(Small("CUT-IN", () =>
+                {
+                    var file = cutins[Math.Max(0, pick.index)];
+                    var text = _cutinText.Trim();
+                    Stage($"Cut-in: {file}" + (text.Length > 0 ? $" \"{text}\"" : ""), () => CutIn(file, text));
+                }, primary: true));
+            }
+
+            var screen = Row();
+            screen.style.marginTop = 4;
+            screen.Add(Small("FLASH", () => Stage("Flash.", Flash)));
+            screen.Add(Small("SHAKE", () => Stage("Shake.", Shake)));
+            _right.Add(screen);
+        }
+
+        /// <summary>Runs an effect and writes it to the log (once networked, the log line is what plays it everywhere).</summary>
+        private void Stage(string line, Action effect)
+        {
+            effect();
+            Change(session => session.Note("[STAGE] " + line));
+        }
+
+        private void SetVolume(float volume)
+        {
+            _volume = Math.Max(0f, Math.Min(1f, volume));
+            _music.volume = _volume;
+            _effects.volume = _volume;
+            Render();
+        }
+
+        private void PlayMusic(string file)
+        {
+            _playing = file;
+            StartCoroutine(LoadClip(System.IO.Path.Combine(Media("bgm"), file), clip =>
+            {
+                _music.clip = clip;
+                _music.volume = _volume;
+                _music.Play();
+            }));
+        }
+
+        private void PlayEffect(string file) =>
+            StartCoroutine(LoadClip(System.IO.Path.Combine(Media("sfx"), file), clip => _effects.PlayOneShot(clip, _volume)));
+
+        private System.Collections.IEnumerator LoadClip(string path, Action<UnityEngine.AudioClip> play)
+        {
+            var type = path.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase) ? UnityEngine.AudioType.MPEG
+                : path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ? UnityEngine.AudioType.WAV
+                : UnityEngine.AudioType.OGGVORBIS;
+            using (var request = UnityEngine.Networking.UnityWebRequestMultimedia.GetAudioClip(new Uri(path).AbsoluteUri, type))
+            {
+                yield return request.SendWebRequest();
+                if (request.result != UnityEngine.Networking.UnityWebRequest.Result.Success)
+                {
+                    Say("Could not play " + System.IO.Path.GetFileName(path) + ": " + request.error, bad: true);
+                    yield break;
+                }
+
+                play(UnityEngine.Networking.DownloadHandlerAudioClip.GetContent(request));
+            }
+        }
+
+        /// <summary>A picture and a line slide across the screen, hold, and fade.</summary>
+        private void CutIn(string file, string text)
+        {
+            var picture = LoadPicture(System.IO.Path.Combine(Media("cutins"), file));
+            var band = new VisualElement { pickingMode = PickingMode.Ignore };
+            band.AddToClassList("cutin-band");
+            var image = new VisualElement { pickingMode = PickingMode.Ignore };
+            image.AddToClassList("cutin-image");
+            if (picture != null)
+            {
+                image.style.backgroundImage = new StyleBackground(picture);
+                BackgroundScale.Set(image.style, UnityEngine.ScaleMode.ScaleToFit);
+            }
+
+            band.Add(image);
+            if (text.Length > 0)
+            {
+                var label = new Label(text) { pickingMode = PickingMode.Ignore };
+                label.AddToClassList("cutin-text");
+                band.Add(label);
+            }
+
+            _overlay.Add(band);
+            band.schedule.Execute(() => band.AddToClassList("cutin-in")).StartingIn(30);
+            band.schedule.Execute(() => band.AddToClassList("cutin-out")).StartingIn(2600);
+            band.schedule.Execute(() => band.RemoveFromHierarchy()).StartingIn(3300);
+        }
+
+        private static UnityEngine.Texture2D LoadPicture(string path)
+        {
+            if (!System.IO.File.Exists(path))
+            {
+                return null;
+            }
+
+            var texture = new UnityEngine.Texture2D(2, 2);
+            return UnityEngine.ImageConversion.LoadImage(texture, System.IO.File.ReadAllBytes(path)) ? texture : null;
+        }
+
+        private void Flash()
+        {
+            var flash = new VisualElement { pickingMode = PickingMode.Ignore };
+            flash.AddToClassList("stage-flash");
+            _overlay.Add(flash);
+            flash.schedule.Execute(() => flash.AddToClassList("stage-flash-out")).StartingIn(60);
+            flash.schedule.Execute(() => flash.RemoveFromHierarchy()).StartingIn(700);
+        }
+
+        private void Shake()
+        {
+            var target = _root.Q(className: "gear-root");
+            var offsets = new[] { 10, -9, 7, -6, 4, -2, 0 };
+            for (var step = 0; step < offsets.Length; step++)
+            {
+                var x = offsets[step];
+                target.schedule.Execute(() => target.style.translate = new Translate(x, 0)).StartingIn(step * 45);
+            }
         }
 
         /// <summary>The GM's notes for the scene, saved when the field loses focus.</summary>

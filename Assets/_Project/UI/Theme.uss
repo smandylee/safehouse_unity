@@ -993,3 +993,17 @@
 .board-door-open { background-color: rgba(150, 116, 72, 0.25); }
 .board-window { background-color: rgba(120, 150, 170, 0.35); border-color: rgb(120, 150, 170); }
 .session-notes .unity-base-text-field__input { min-height: 70px; -unity-text-align: upper-left; white-space: normal; }
+.session-chat { margin-top: 6px; }
+.session-log-say { color: rgb(226, 222, 204); }
+.session-log-secret { color: rgb(150, 120, 170); }
+.board-token-picture { border-width: 2px; }
+
+/* ==== SESSION: staging ==== */
+.stage-overlay { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.stage-flash { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: rgba(186, 40, 30, 0.45); opacity: 1; transition-property: opacity; transition-duration: 0.6s; }
+.stage-flash-out { opacity: 0; }
+.cutin-band { position: absolute; left: 0; right: 0; top: 300px; height: 220px; flex-direction: row; align-items: center; padding: 0 120px; background-color: rgba(8, 8, 7, 0.88); border-top-width: 2px; border-bottom-width: 2px; border-color: rgb(192, 178, 132); translate: -100% 0; opacity: 0; transition-property: translate, opacity; transition-duration: 0.35s; transition-timing-function: ease-out-cubic; }
+.cutin-in { translate: 0 0; opacity: 1; }
+.cutin-out { translate: 100% 0; opacity: 0; }
+.cutin-image { width: 320px; height: 200px; flex-shrink: 0; margin-right: 40px; }
+.cutin-text { flex-grow: 1; flex-shrink: 1; font-size: 34px; color: rgb(226, 222, 204); white-space: normal; -unity-font-definition: url("Fonts/Oswald/Oswald-SemiBold.ttf"); letter-spacing: 1px; }

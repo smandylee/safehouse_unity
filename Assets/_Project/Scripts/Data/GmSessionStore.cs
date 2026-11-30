@@ -47,6 +47,7 @@ namespace Safehouse.Data
                 ["lethal_passed"] = token.LethalPassed,
                 ["moving"] = token.Moving,
                 ["arts_used"] = new JArray(token.ArtsUsed),
+                ["image"] = token.Image == null ? JValue.CreateNull() : new JValue(token.Image),
             })),
             ["round"] = session.Round,
             ["log"] = new JArray(session.Log),
@@ -139,7 +140,8 @@ namespace Safehouse.Data
                     ((JArray)token["bleeds"]).Select(dice => dice.Value<string>()), token.Value<bool>("dazed"),
                     token.Value<bool>("unconscious"), token.Value<bool>("dead"), token.Value<bool>("lethal_passed"),
                     token.Value<string>("moving"),
-                    token["arts_used"] is JArray arts ? arts.Select(art => art.Value<string>()) : null);
+                    token["arts_used"] is JArray arts ? arts.Select(art => art.Value<string>()) : null,
+                    token["image"] == null || token["image"].Type == JTokenType.Null ? null : token.Value<string>("image"));
             });
             return new GmSession(raw.Value<string>("session_id"), raw.Value<string>("title"), raw.Value<int>("width"),
                 raw.Value<int>("height"), raw.Value<int>("scale"), terrain, tokens, raw.Value<int>("round"),

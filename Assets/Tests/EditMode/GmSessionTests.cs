@@ -318,6 +318,26 @@ namespace Safehouse.Tests
         }
 
         [Test]
+        public void ChatLinesAreSpokenAndCommandsAreRolled()
+        {
+            var talker = GmRules.Npc(NewId(), "Talker", 3, "assault-rifle", "Caliber556x45NATO", 0, 20, 0, 0, SessionToken.Party);
+            var table = Table(talker);
+            var random = PythonRandom.Seed(5);
+
+            Assert.AreEqual("Talker: Moving up.", GmChat.Say(table, talker.TokenId, "Moving up.", NoSheet, Rules, random).Log.Last());
+            Assert.AreEqual("GM: A shot rings out.", GmChat.Say(table, null, "A shot rings out.", NoSheet, Rules, random).Log.Last());
+            StringAssert.StartsWith("Dice: 2D6+3", GmChat.Say(table, null, "2d6+3", NoSheet, Rules, random).Log.Last());
+            StringAssert.StartsWith("SDPT+5:", GmChat.Say(table, null, "SDPT+5", NoSheet, Rules, random).Log.Last());
+            StringAssert.StartsWith("Talker: Tactics", GmChat.Say(table, talker.TokenId, "tactics+10", NoSheet, Rules, random).Log.Last());
+            StringAssert.StartsWith(GmChat.SecretMark, GmChat.Say(table, null, "S1D100<=50", NoSheet, Rules, random).Log.Last());
+            Assert.AreEqual("Talker: Sniping is hard.", GmChat.Say(table, talker.TokenId, "Sniping is hard.", NoSheet, Rules, random).Log.Last(),
+                "a sentence that starts with S is still just talk");
+
+            var pictured = table.Replace(talker.With(image: "talker.png"));
+            Assert.AreEqual("talker.png", GmSessionSerializer.FromJson(GmSessionSerializer.ToJson(pictured)).Token(talker.TokenId).Image);
+        }
+
+        [Test]
         public void ASessionSurvivesASaveAndALoad()
         {
             var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "safehouse-gm-" + NewId());
