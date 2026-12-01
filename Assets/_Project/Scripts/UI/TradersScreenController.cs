@@ -85,6 +85,12 @@ namespace Safehouse.UI
         private CharacterSession Session => GearScreenController.Current?.Session;
         private Profile Profile => Session?.Profile;
 
+        private HideoutDefinition _hideout;
+
+        /// <summary>What the intelligence center saves on every purchase.</summary>
+        private double PriceRate => Session?.Account == null ? 1.0
+            : new HideoutPerks(_hideout ?? (_hideout = HideoutLoader.Load()), Session.Account).PriceRate;
+
         private void OnEnable()
         {
             _catalog = CatalogLoader.Load();
@@ -100,6 +106,7 @@ namespace Safehouse.UI
 
             _root = GetComponent<UIDocument>().rootVisualElement;
             Chrome.Backdrop.Apply(_root);
+            HelpOverlay.Attach(_root, "traders");
             _root.style.alignItems = Align.Center;
             _root.style.justifyContent = Justify.Center;
 
@@ -365,16 +372,22 @@ namespace Safehouse.UI
             ll.AddToClassList("offer-card-ll");
             card.Add(ll);
 
-            var icon = new Image
+            var picture = _icons.GetArt(item.ItemId) ?? _icons.Get(item.ItemId);
+            if (picture != null)
             {
-                image = _icons.GetArt(item.ItemId) ?? _icons.Get(item.ItemId),
-                scaleMode = ScaleMode.ScaleToFit,
-                pickingMode = PickingMode.Ignore,
-            };
-            icon.AddToClassList("offer-card-icon");
-            card.Add(icon);
+                var icon = new Image { image = picture, scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
+                icon.AddToClassList("offer-card-icon");
+                card.Add(icon);
+            }
+            else
+            {
+                var name = new Label(item.Name) { pickingMode = PickingMode.Ignore };
+                name.AddToClassList("offer-card-name");
+                name.style.color = RarityPalette.For(item.Rarity);
+                card.Add(name);
+            }
 
-            var price = new Label(TradingRules.Roubles(offer.Price)) { pickingMode = PickingMode.Ignore };
+            var price = new Label(TradingRules.Roubles(TradingRules.PriceAt(offer, PriceRate))) { pickingMode = PickingMode.Ignore };
             price.AddToClassList("offer-card-price");
             card.Add(price);
 
@@ -459,7 +472,7 @@ namespace Safehouse.UI
             _buyButton.text = BuyText;
             var problem = Profile == null
                 ? "Open a character on the GEAR screen first."
-                : TradingRules.BuyError(Profile, _trader, _selectedOffer.OfferId, Clock(), _catalog);
+                : TradingRules.BuyError(Profile, _trader, _selectedOffer.OfferId, Clock(), _catalog, PriceRate);
             _labelOfferProblem.text = (problem ?? "") + (acquisition == AcquisitionStatus.Secured
                 ? (problem == null ? "" : "\n") + $"Availability {GundogAcquisition.Value(_selectedOffer)}: supply line secured."
                 : "");
@@ -542,7 +555,7 @@ namespace Safehouse.UI
             (Profile Profile, ItemInstance Item) result;
             try
             {
-                result = TradingRules.Buy(Session.Profile, _trader, offerId, Clock(), _catalog);
+                result = TradingRules.Buy(Session.Profile, _trader, offerId, Clock(), _catalog, priceRate: PriceRate);
             }
             catch (ValidationException error)
             {
@@ -556,7 +569,7 @@ namespace Safehouse.UI
             }
 
             var name = _catalog[result.Item.ItemId].Name;
-            var price = _trader.GetOffer(offerId).Price;
+            var price = TradingRules.PriceAt(_trader.GetOffer(offerId), PriceRate);
             _selectedStashId = result.Item.InstanceId;
             _armedSaleId = null;
             Refresh();
@@ -675,7 +688,7 @@ namespace Safehouse.UI
                 }
                 else
                 {
-                    cell.Add(GearScreenController.MonogramLabel(item));
+                    cell.Add(GearScreenController.NameLabel(item, 1));
                 }
 
                 var id = instance.InstanceId;

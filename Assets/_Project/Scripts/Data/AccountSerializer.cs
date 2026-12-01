@@ -36,6 +36,8 @@ namespace Safehouse.Data
                         ["level"] = facility.Level,
                     })),
                 },
+                ["rested"] = new JObject(account.Rested.OrderBy(pair => pair.Key, System.StringComparer.Ordinal)
+                    .Select(pair => new JProperty(pair.Key, pair.Value))),
                 ["production"] = new JObject
                 {
                     ["jobs"] = new JArray(account.ProductionJobs.Select(job => new JObject
@@ -77,7 +79,10 @@ namespace Safehouse.Data
                 ? Arr(production["jobs"], "jobs").Select(ReadJob).ToList()
                 : new List<ProductionJob>();
 
-            return new Account(new Hideout(facilities, fuel), characterOrder, lastFuelTick, jobs);
+            var rested = root["rested"] is JObject rests
+                ? rests.Properties().ToDictionary(entry => entry.Name, entry => Double(entry.Value, "rested"))
+                : null;
+            return new Account(new Hideout(facilities, fuel), characterOrder, lastFuelTick, jobs, rested);
         }
 
         private static Facility ReadFacility(JToken token)

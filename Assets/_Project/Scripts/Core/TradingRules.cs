@@ -163,13 +163,18 @@ namespace Safehouse.Core
 
         // ---- buying ----
 
+        /// <summary>What an offer costs at a price rate (1 is the trader's own; the hideout can lower it), rounded up.</summary>
+        public static int PriceAt(Offer offer, double rate) =>
+            rate >= 1.0 ? offer.Price : Math.Max(1, (int)Math.Ceiling(offer.Price * rate - 1e-6));
+
         /// <summary>
         /// Buys one of an offer. Money, the item in the stash, the trader's stock and the character's spending with
         /// them all change in the one profile that comes back; if anything is wrong this throws and there is nothing to
         /// save. The item goes in the first place it fits, turned if that helps.
         /// </summary>
         public static (Profile Profile, ItemInstance Item) Buy(Profile profile, TraderDefinition trader, string offerId,
-            double now, IReadOnlyDictionary<string, ItemDefinition> catalog, Func<string> newInstanceId = null)
+            double now, IReadOnlyDictionary<string, ItemDefinition> catalog, Func<string> newInstanceId = null,
+            double priceRate = 1.0)
         {
             var blocked = ProfileRules.StashEditError(profile);
             if (blocked != null)
@@ -196,10 +201,11 @@ namespace Safehouse.Core
                     $"{trader.Name} is sold out. Restocks in {FormatCountdown(SecondsUntilRestock(offer, now))}.");
             }
 
-            if (profile.Money < offer.Price)
+            var cost = PriceAt(offer, priceRate);
+            if (profile.Money < cost)
             {
                 throw new ValidationException(
-                    $"Not enough money: {Roubles(offer.Price)} needed, {Roubles(profile.Money)} available.");
+                    $"Not enough money: {Roubles(cost)} needed, {Roubles(profile.Money)} available.");
             }
 
             var spot = PlacementRules.FirstFit(profile.Stash, catalog, offer.ItemId);
@@ -212,17 +218,17 @@ namespace Safehouse.Core
             var item = ItemInstance.Create((newInstanceId ?? NewInstanceId)(), offer.ItemId,
                 spot.Value.X, spot.Value.Y, spot.Value.Rotation);
             var stash = profile.Stash.With(profile.Stash.Stash.Concat(new[] { item }));
-            var updated = AddSpent(RecordPurchase(state, offer, now), offer.Price);
-            return (WithState(profile.With(stash: stash, money: profile.Money - offer.Price), updated, profile), item);
+            var updated = AddSpent(RecordPurchase(state, offer, now), cost);
+            return (WithState(profile.With(stash: stash, money: profile.Money - cost), updated, profile), item);
         }
 
         /// <summary>Why <see cref="Buy"/> would refuse, or null when it would go through. For enabling a button.</summary>
         public static string BuyError(Profile profile, TraderDefinition trader, string offerId, double now,
-            IReadOnlyDictionary<string, ItemDefinition> catalog)
+            IReadOnlyDictionary<string, ItemDefinition> catalog, double priceRate = 1.0)
         {
             try
             {
-                Buy(profile, trader, offerId, now, catalog);
+                Buy(profile, trader, offerId, now, catalog, priceRate: priceRate);
                 return null;
             }
             catch (ValidationException error)

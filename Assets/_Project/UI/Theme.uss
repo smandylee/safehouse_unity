@@ -131,6 +131,8 @@
 }
 .btn-outline:hover { border-color: rgb(150, 146, 130); color: rgb(226, 222, 204); background-color: rgba(255, 255, 255, 0.07); }
 
+.filter-on { border-color: rgb(192, 178, 132); color: rgb(192, 178, 132); }
+
 .btn-danger {
     background-color: rgba(0, 0, 0, 0);
     border-width: 1px;
@@ -289,6 +291,17 @@
 .offer-card:hover { translate: 0 -1px; border-color: rgb(124, 121, 108); }
 .offer-card-selected { border-color: rgb(192, 178, 132); border-width: 2px; }
 .offer-card-icon { width: 56px; height: 48px; margin-bottom: 6px; }
+.offer-card-name {
+    width: 84px;
+    height: 48px;
+    margin: 0 0 6px 0;
+    padding: 0;
+    font-size: 10px;
+    white-space: normal;
+    overflow: hidden;
+    -unity-text-align: middle-center;
+}
+.cell-label-small { font-size: 8px; white-space: normal; max-height: 40px; margin: 0; padding: 0; }
 .offer-card-ll { align-self: flex-start; font-size: 9px; color: rgb(110, 108, 97); margin-bottom: 2px; }
 .offer-card-price { font-size: 12px; color: rgb(192, 178, 132); margin-bottom: 2px; }
 .offer-card-stock { font-size: 9px; color: rgb(110, 108, 97); }
@@ -745,6 +758,83 @@
 
 /* ==== shared game chrome (Tarkov-style pass) ==== */
 
+/* ---- help ---- */
+.help-nav {
+    width: 26px;
+    height: 26px;
+    margin: 0 4px 0 0;
+    padding: 0;
+    align-self: center;
+    background-color: rgba(192, 178, 132, 0.08);
+    border-width: 1px;
+    border-color: rgb(192, 178, 132);
+    border-radius: 13px;
+    color: rgb(192, 178, 132);
+    font-size: 14px;
+    -unity-text-align: middle-center;
+}
+.help-nav:hover { background-color: rgb(192, 178, 132); color: rgb(17, 17, 15); }
+.help-dot {
+    position: absolute;
+    top: 0;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    padding: 0;
+    background-color: rgb(27, 27, 24);
+    border-width: 1px;
+    border-color: rgb(110, 108, 97);
+    border-radius: 8px;
+    color: rgb(150, 146, 130);
+    font-size: 10px;
+    letter-spacing: 0;
+    -unity-text-align: middle-center;
+}
+.help-dot:hover { border-color: rgb(192, 178, 132); color: rgb(192, 178, 132); }
+.help-shade {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(0, 0, 0, 0.72);
+}
+.help-panel { width: 1040px; height: 700px; padding: 18px; background-color: rgb(21, 21, 19); border-width: 1px; border-color: rgb(192, 178, 132); }
+.help-top { flex-direction: row; align-items: center; margin-bottom: 14px; flex-shrink: 0; }
+.help-heading { font-size: 16px; letter-spacing: 3px; color: rgb(192, 178, 132); }
+.help-body { flex-direction: row; flex-grow: 1; min-height: 0; }
+.help-list { width: 290px; flex-shrink: 0; margin-right: 22px; }
+.help-text { flex-grow: 1; }
+.help-topic {
+    height: 28px;
+    margin: 0 0 2px 0;
+    padding: 0 10px;
+    background-color: rgba(0, 0, 0, 0);
+    border-width: 0;
+    border-left-width: 2px;
+    border-left-color: rgba(0, 0, 0, 0);
+    border-radius: 0;
+    color: rgb(110, 108, 97);
+    font-size: 13px;
+    -unity-text-align: middle-left;
+}
+.help-topic-here { color: rgb(198, 194, 176); }
+.help-topic:hover { color: rgb(226, 222, 204); background-color: rgba(255, 255, 255, 0.04); }
+.help-topic-on { color: rgb(192, 178, 132); border-left-color: rgb(192, 178, 132); background-color: rgba(192, 178, 132, 0.08); }
+.help-title { font-size: 22px; color: rgb(226, 222, 204); margin-bottom: 10px; white-space: normal; }
+.help-line { font-size: 15px; color: rgb(198, 194, 176); white-space: normal; margin-bottom: 5px; padding: 0 16px 0 0; }
+.help-line-head { font-size: 16px; color: rgb(192, 178, 132); margin-top: 10px; }
+.help-line-item { margin-left: 6px; }
+
+/* every scroll bar in the game, not the white default */
+.gear-root .unity-scroller { background-color: rgb(18, 18, 16); border-width: 0; }
+.gear-root .unity-base-slider__tracker { background-color: rgb(27, 27, 24); border-width: 0; }
+.gear-root .unity-base-slider__dragger { background-color: rgb(74, 73, 66); border-width: 0; }
+.gear-root .unity-scroller__low-button,
+.gear-root .unity-scroller__high-button { display: none; }
+
 .btn-small { height: 28px; padding-left: 12px; padding-right: 12px; font-size: 11px; }
 
 /* Text inputs and dropdowns everywhere: dark wells with a hairline border, never white boxes. */
@@ -757,6 +847,7 @@
     color: rgb(212, 208, 190);
     font-size: 12px;
 }
+.gear-root .unity-base-text-field__input { --unity-cursor-color: rgb(212, 208, 190); }
 .gear-root .unity-base-text-field__input:focus { border-color: rgb(150, 146, 130); }
 .gear-root .unity-base-popup-field__text { color: rgb(212, 208, 190); }
 .gear-root .unity-text-element--inner-input-field-component { color: rgb(212, 208, 190); }

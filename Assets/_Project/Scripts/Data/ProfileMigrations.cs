@@ -44,7 +44,7 @@ namespace Safehouse.Data
             new Dictionary<int, Func<JObject, JObject>>
             {
                 [1] = V1ToV2, [2] = V2ToV3, [3] = V3ToV4, [4] = V4ToV5, [5] = V5ToV6, [6] = V6ToV7, [7] = V7ToV8,
-                [8] = V8ToV9, [9] = V9ToV10, [10] = V10ToV11, [11] = V11ToV12, [12] = V12ToV13,
+                [8] = V8ToV9, [9] = V9ToV10, [10] = V10ToV11, [11] = V11ToV12, [12] = V12ToV13, [13] = V13ToV14,
             };
 
         /// <summary>
@@ -303,6 +303,14 @@ namespace Safehouse.Data
                 state["acquisitions"] = new JArray();
             }
 
+            return raw;
+        }
+
+        private static JObject V13ToV14(JObject raw)
+        {
+            // Supplies run out: what is gone from the magazine and the medicine in use.
+            raw["schema_version"] = 14;
+            raw["opened"] = new JObject();
             return raw;
         }
 

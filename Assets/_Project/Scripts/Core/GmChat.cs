@@ -19,7 +19,7 @@ namespace Safehouse.Core
         private static readonly Regex SkillCheck = new Regex(@"^(.+?)\s*([+-]\s*\d{1,3})?$", RegexOptions.Compiled);
 
         public static GmSession Say(GmSession session, string speakerTokenId, string text, Func<SessionToken, GundogSheet> sheets,
-            GundogFightNumbers rules, PythonRandom random)
+            GundogFightNumbers rules, PythonRandom random, bool mayHide = true)
         {
             var line = (text ?? "").Trim();
             if (line.Length == 0)
@@ -34,7 +34,7 @@ namespace Safehouse.Core
 
             var speaker = speakerTokenId == null ? null : session.Token(speakerTokenId);
             var name = speaker?.Name ?? "GM";
-            var secret = line.Length > 1 && (line[0] == 'S' || line[0] == 's')
+            var secret = mayHide && line.Length > 1 && (line[0] == 'S' || line[0] == 's')
                 && TryCommand(line.Substring(1).Trim(), speaker, sheets, rules, null) != null;
             var command = secret ? line.Substring(1).Trim() : line;
             var rolled = TryCommand(command, speaker, sheets, rules, random);
@@ -81,12 +81,7 @@ namespace Safehouse.Core
                 return null;
             }
 
-            var check = SkillCheck.Match(text);
-            var wanted = check.Groups[1].Value.Trim();
-            var entry = GmRules.Palette(speaker, sheets(speaker), rules)
-                .FirstOrDefault(item => string.Equals(item.Label, wanted, StringComparison.OrdinalIgnoreCase)
-                    || (item.Label.StartsWith("ATTACK", StringComparison.Ordinal)
-                        && string.Equals(wanted, "attack", StringComparison.OrdinalIgnoreCase)));
+            var entry = Skill(text, speaker, sheets(speaker), rules, out var bonus);
             if (entry == null)
             {
                 return null;
@@ -97,8 +92,19 @@ namespace Safehouse.Core
                 return "";
             }
 
-            var bonus = check.Groups[2].Success ? int.Parse(check.Groups[2].Value.Replace(" ", ""), CultureInfo.InvariantCulture) : 0;
             return GmRules.Check(speaker, entry, bonus, random).Line;
+        }
+
+        /// <summary>The check a line names ("Rifle", "Detection+20") and its modifier, or null if it names none.</summary>
+        public static PaletteEntry Skill(string text, SessionToken speaker, GundogSheet sheet, GundogFightNumbers rules, out int bonus)
+        {
+            var check = SkillCheck.Match((text ?? "").Trim());
+            var wanted = check.Groups[1].Value.Trim();
+            bonus = check.Groups[2].Success ? int.Parse(check.Groups[2].Value.Replace(" ", ""), CultureInfo.InvariantCulture) : 0;
+            return GmRules.Palette(speaker, sheet, rules)
+                .FirstOrDefault(item => string.Equals(item.Label, wanted, StringComparison.OrdinalIgnoreCase)
+                    || (item.Label.StartsWith("ATTACK", StringComparison.Ordinal)
+                        && string.Equals(wanted, "attack", StringComparison.OrdinalIgnoreCase)));
         }
     }
 }

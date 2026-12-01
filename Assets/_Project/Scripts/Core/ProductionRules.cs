@@ -30,6 +30,18 @@ namespace Safehouse.Core
                 return "A job for this recipe is already running.";
             }
 
+            if (HideoutRules.LevelOf(account.Hideout, "library") < recipe.LibraryLevel)
+            {
+                return $"Needs Library level {recipe.LibraryLevel}.";
+            }
+
+            var slots = HideoutRules.IntEffect(definition, account.Hideout, recipe.FacilityId, "crafting_slots");
+            if (slots > 0 && account.ProductionJobs.Count(j => recipes.Recipes.Any(r =>
+                    r.RecipeId == j.RecipeId && r.FacilityId == recipe.FacilityId)) >= slots)
+            {
+                return $"All {slots} crafting slots are busy.";
+            }
+
             if (recipe.Category == RecipeCategory.Repeating)
             {
                 var maxSlots = HideoutRules.IntEffect(definition, account.Hideout, "bitcoin_farm", "bitcoin_slots");
@@ -104,9 +116,13 @@ namespace Safehouse.Core
                 return 1.0 / (gpuCount * rate);
             }
 
-            var speed = HideoutRules.DoubleEffect(definition, hideout, "illumination", "crafting_speed_multiplier");
-            speed = speed <= 0.0 ? 1.0 : speed;
-            return recipe.DurationHours * speed;
+            var speed = new[] { "illumination", "vents", "air_filtering_unit" }
+                .Select(id => HideoutRules.DoubleEffect(definition, hideout, id, "crafting_speed_multiplier"))
+                .Where(multiplier => multiplier > 0.0).Aggregate(1.0, (total, multiplier) => total * multiplier);
+            var water = recipe.FacilityId == "water_collector"
+                ? Math.Max(1, HideoutRules.IntEffect(definition, hideout, "water_collector", "water_per_hour", 1))
+                : 1;
+            return recipe.DurationHours * speed / water;
         }
 
         /// <summary>True when the job is complete and can be collected.</summary>
@@ -145,6 +161,12 @@ namespace Safehouse.Core
             var outputs = recipe.Category == RecipeCategory.Random
                 ? PickLoot(recipes, definition, account.Hideout, recipe.OutputTableId, random)
                 : recipe.Outputs.ToList();
+            if (recipe.Category == RecipeCategory.Crafting)
+            {
+                var extra = HideoutRules.IntEffect(definition, account.Hideout, "shooting_range", "ammo_craft_bonus");
+                outputs = outputs.Select(stack => catalog[stack.ItemId].Category == "Ammo"
+                    ? new RecipeStack(stack.ItemId, stack.Count + extra) : stack).ToList();
+            }
 
             var withOutputs = outputs.Aggregate(profile, (current, stack) =>
                 current.With(stash: InventoryRules.AddItems(current.Stash, catalog, stack.ItemId, stack.Count)));
@@ -163,25 +185,38 @@ namespace Safehouse.Core
         private static IReadOnlyList<RecipeStack> PickLoot(RecipeBook recipes, HideoutDefinition definition,
             Hideout hideout, string tableId, Random random)
         {
-            if (!recipes.LootTables.TryGetValue(tableId, out var table) || table.Count == 0)
+            var quality = HideoutRules.IntEffect(definition, hideout, "scav_case", "scav_case_quality", 1);
+            var better = $"{tableId}-{quality}";
+            if (!recipes.LootTables.TryGetValue(recipes.LootTables.ContainsKey(better) ? better : tableId, out var table)
+                || table.Count == 0)
             {
                 throw new ValidationException($"Loot table '{tableId}' is empty or missing.");
             }
 
-            var totalWeight = table.Sum(e => e.Weight);
-            var roll = random.Next(totalWeight);
+            var found = new List<RecipeStack> { PickOne(table, random) };
+            if (random.NextDouble() < HideoutRules.DoubleEffect(definition, hideout, "intelligence_center", "scav_case_bonus"))
+            {
+                found.Add(PickOne(table, random));
+            }
+
+            return found;
+        }
+
+        private static RecipeStack PickOne(IReadOnlyList<LootEntry> table, Random random)
+        {
+            var roll = random.Next(table.Sum(e => e.Weight));
             var current = 0;
             foreach (var entry in table)
             {
                 current += entry.Weight;
                 if (roll < current)
                 {
-                    return new[] { new RecipeStack(entry.ItemId, entry.Count) };
+                    return new RecipeStack(entry.ItemId, entry.Count);
                 }
             }
 
             var last = table[table.Count - 1];
-            return new[] { new RecipeStack(last.ItemId, last.Count) };
+            return new RecipeStack(last.ItemId, last.Count);
         }
     }
 }

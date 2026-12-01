@@ -45,8 +45,22 @@ namespace Safehouse.Core
             string weaponClass, string caliber, int armorClass, int x, int y, int durability, int maxDurability,
             int lightWound = 0, int seriousWound = 0, int shock = 0, IEnumerable<string> bleeds = null,
             bool dazed = false, bool unconscious = false, bool dead = false, bool lethalPassed = false,
-            string moving = null, IEnumerable<string> artsUsed = null, string image = null)
+            string moving = null, IEnumerable<string> artsUsed = null, string image = null,
+            int actionsLeft = 1, bool acted = false, int moved = 0, int gmModifier = 0,
+            bool limited = false, int rounds = 0, int reserve = 0, int fired = 0, bool aided = false,
+            IEnumerable<TokenMed> meds = null, IEnumerable<TokenEffect> effects = null)
         {
+            Effects = (effects ?? Enumerable.Empty<TokenEffect>()).Take(40).ToList();
+            Limited = limited;
+            Rounds = Validate.Integer(rounds, "Rounds", 0, 1_000_000);
+            Reserve = Validate.Integer(reserve, "Spare rounds", 0, 1_000_000);
+            Fired = Validate.Integer(fired, "Rounds fired", 0, 1_000_000);
+            Aided = aided;
+            Meds = (meds ?? Enumerable.Empty<TokenMed>()).Take(100).ToList();
+            ActionsLeft = Validate.Integer(actionsLeft, "Actions left", 0, 9);
+            Acted = acted;
+            Moved = Validate.Integer(moved, "Squares moved", 0, 100000);
+            GmModifier = Validate.Integer(gmModifier, "GM modifier", -200, 200);
             Image = string.IsNullOrEmpty(image) ? null : Validate.Text(image, "Token image", 120);
             Moving = string.IsNullOrEmpty(moving) ? GmRules.Still : moving;
             if (!GmRules.MoveNames.Contains(Moving))
@@ -122,18 +136,50 @@ namespace Safehouse.Core
         /// <summary>A picture file in the save folder's media/tokens, or null for the initials.</summary>
         public string Image { get; }
 
+        /// <summary>Actions it may still take this round: one by the book, more if the GM grants them.</summary>
+        public int ActionsLeft { get; }
+
+        /// <summary>It has acted this round. The move is declared before the action, so a player's is over.</summary>
+        public bool Acted { get; }
+
+        /// <summary>Squares covered this round, over all its moves.</summary>
+        public int Moved { get; }
+
+        /// <summary>What the GM adds to the player's next check or attack; used up by it.</summary>
+        public int GmModifier { get; }
+
+        /// <summary>Its ammunition is counted: a player character's. An NPC's is not.</summary>
+        public bool Limited { get; }
+
+        /// <summary>Rounds in the weapon; <see cref="Reserve"/> are in spare magazines, <see cref="Fired"/> are gone.</summary>
+        public int Rounds { get; }
+
+        public int Reserve { get; }
+        public int Fired { get; }
+
+        /// <summary>It has had its one first aid since the last fight.</summary>
+        public bool Aided { get; }
+
+        public IReadOnlyList<TokenMed> Meds { get; }
+
+        /// <summary>The arts at work on it.</summary>
+        public IReadOnlyList<TokenEffect> Effects { get; }
+
         public bool IsPc => ProfileId != null;
         public bool Out => Dead || Unconscious;
 
         /// <summary>Only the largest condition minus applies.</summary>
-        public int ConditionMinus => Math.Max(LightWound, Math.Max(SeriousWound, Shock));
+        public int ConditionMinus => GmArts.Find(this, TokenEffect.NoWounds) != null ? 0
+            : Math.Max(LightWound, Math.Max(SeriousWound, Shock));
 
         public SessionToken With(string name = null, string side = null, int? x = null, int? y = null,
             int? durability = null, int? maxDurability = null, int? lightWound = null, int? seriousWound = null,
             int? shock = null, IEnumerable<string> bleeds = null, bool? dazed = null, bool? unconscious = null,
             bool? dead = null, bool? lethalPassed = null, string weaponClass = null, string caliber = null,
             int? armorClass = null, bool clearWeapon = false, string moving = null, IEnumerable<string> artsUsed = null,
-            string image = null)
+            string image = null, int? actionsLeft = null, bool? acted = null, int? moved = null, int? gmModifier = null,
+            int? rounds = null, int? reserve = null, int? fired = null, bool? aided = null, IEnumerable<TokenMed> meds = null,
+            IEnumerable<TokenEffect> effects = null)
         {
             var max = maxDurability ?? MaxDurability;
             return new SessionToken(TokenId, name ?? Name, side ?? Side, ProfileId, NpcLevel,
@@ -141,7 +187,10 @@ namespace Safehouse.Core
                 armorClass ?? ArmorClass, x ?? X, y ?? Y, Math.Min(max, durability ?? Durability), max,
                 lightWound ?? LightWound, seriousWound ?? SeriousWound, shock ?? Shock, bleeds ?? Bleeds,
                 dazed ?? Dazed, unconscious ?? Unconscious, dead ?? Dead, lethalPassed ?? LethalPassed,
-                moving ?? Moving, artsUsed ?? ArtsUsed, image == null ? Image : image);
+                moving ?? Moving, artsUsed ?? ArtsUsed, image == null ? Image : image,
+                actionsLeft ?? ActionsLeft, acted ?? Acted, moved ?? Moved, gmModifier ?? GmModifier,
+                Limited, rounds ?? Rounds, reserve ?? Reserve, fired ?? Fired, aided ?? Aided, meds ?? Meds,
+                effects ?? Effects);
         }
     }
 
@@ -152,15 +201,17 @@ namespace Safehouse.Core
     /// </summary>
     public sealed class GmSession
     {
-        public const int SchemaVersion = 6;
+        public const int SchemaVersion = 7;
         public const int MaxSize = 60;
         public const int MaxTokens = 60;
         public const int MaxLog = 400;
 
         public GmSession(string sessionId, string title, int width, int height, int scale,
             IReadOnlyDictionary<string, CellTerrain> terrain, IEnumerable<SessionToken> tokens, int round,
-            IEnumerable<string> log, bool closed, string background = null, TrsTrack trs = null, string notes = null)
+            IEnumerable<string> log, bool closed, string background = null, TrsTrack trs = null, string notes = null,
+            IEnumerable<string> order = null)
         {
+            Order = (order ?? Enumerable.Empty<string>()).Take(MaxTokens).ToList();
             Trs = trs;
             Notes = notes ?? "";
             if (Notes.Length > 4000)
@@ -223,6 +274,9 @@ namespace Safehouse.Core
         /// <summary>The GM's notes for the scene: what is here, who says what, what happens next.</summary>
         public string Notes { get; }
 
+        /// <summary>Token ids in this round's initiative order, shown at the table; empty until it is rolled.</summary>
+        public IReadOnlyList<string> Order { get; }
+
         /// <summary>Metres per square of an area map (rulebook p128): 100.</summary>
         public const int AreaScale = 100;
 
@@ -242,10 +296,10 @@ namespace Safehouse.Core
         public GmSession With(string title = null, IReadOnlyDictionary<string, CellTerrain> terrain = null,
             IEnumerable<SessionToken> tokens = null, int? round = null, IEnumerable<string> log = null,
             bool? closed = null, string background = null, TrsTrack trs = null, bool clearTrs = false,
-            string notes = null) =>
+            string notes = null, IEnumerable<string> order = null) =>
             new GmSession(SessionId, title ?? Title, Width, Height, Scale, terrain ?? Terrain, tokens ?? Tokens,
                 round ?? Round, log ?? Log, closed ?? Closed, background == null ? Background : background,
-                clearTrs ? null : trs ?? Trs, notes ?? Notes);
+                clearTrs ? null : trs ?? Trs, notes ?? Notes, order ?? Order);
 
         /// <summary>A copy with the token replaced (by id) and these lines added to the log.</summary>
         public GmSession Replace(SessionToken token, IEnumerable<string> lines = null) =>
@@ -349,7 +403,7 @@ namespace Safehouse.Core
 
         /// <summary>Every check of a token that moved this round: careful ±0, normal −20, full −60 (p125).</summary>
         public static int MovePenalty(SessionToken token) =>
-            token.Moving == Normal ? 20 : token.Moving == Full ? 60 : 0;
+            GmArts.Find(token, TokenEffect.NoMove) != null ? 0 : token.Moving == Normal ? 20 : token.Moving == Full ? 60 : 0;
 
         /// <summary>Attacks on a token that made a full move this round are −20% (p125).</summary>
         public static int MovingTargetPenalty(SessionToken token) => token.Moving == Full ? 20 : 0;
@@ -393,20 +447,22 @@ namespace Safehouse.Core
                 throw new ValidationException($"{token.Name} cannot move.");
             }
 
-            var method = squares <= MoveSquares(session, movePower, MoveMethod.Careful) ? Careful
-                : squares <= MoveSquares(session, movePower, MoveMethod.Normal) ? Normal
-                : squares <= MoveSquares(session, movePower, MoveMethod.Full) ? Full
+            // several moves in one round are one move: their whole distance decides the method
+            var total = token.Moved + squares;
+            var method = total <= MoveSquares(session, movePower, MoveMethod.Careful) ? Careful
+                : total <= MoveSquares(session, movePower, MoveMethod.Normal) ? Normal
+                : total <= MoveSquares(session, movePower, MoveMethod.Full) ? Full
                 : null;
             if (method == null)
             {
                 throw new ValidationException(
-                    $"Too far: {squares} squares, a full move reaches {MoveSquares(session, movePower, MoveMethod.Full)}.");
+                    $"Too far: {squares} squares{(token.Moved > 0 ? $" after {token.Moved} already" : "")}, a full move reaches {MoveSquares(session, movePower, MoveMethod.Full)}.");
             }
 
-            // A second move in the same round counts as the faster of the two.
+            // and it never counts as slower than it already was
             var order = MoveNames.ToList();
             var faster = order.IndexOf(token.Moving) > order.IndexOf(method) ? token.Moving : method;
-            return session.Replace(token.With(x: x, y: y, moving: faster),
+            return session.Replace(token.With(x: x, y: y, moving: faster, moved: total),
                 new[] { $"{token.Name} moves {squares} squares ({squares * session.Scale} m), a {faster} move." });
         }
         private static readonly Regex DiceExpression =
@@ -495,9 +551,13 @@ namespace Safehouse.Core
             var weaponClass = weapon != null && ammo != null
                 ? (rules.WeaponClasses.ContainsKey(weapon.WeaponClass ?? "") ? weapon.WeaponClass : rules.ScavWeapon.WeaponClass)
                 : null;
+            var capacity = Supplies.Magazine(weapon?.WeaponClass).Capacity;
+            var carried = weaponClass == null ? 0 : Supplies.Rounds(profile, gear);
+            var loaded = Math.Min(capacity, carried);
             return new SessionToken(tokenId, profile.DisplayName, SessionToken.Party, profile.ProfileId, 0,
                 weaponClass, weaponClass == null ? null : ammo.Caliber, armorClass, x, y, current, max,
-                unconscious: current <= 0);
+                unconscious: current <= 0, limited: weaponClass != null, rounds: loaded, reserve: carried - loaded,
+                meds: Supplies.Meds(profile, gear));
         }
 
         /// <summary>An NPC token at a rulebook NPC level, with a weapon class, calibre and armor.</summary>
@@ -589,6 +649,12 @@ namespace Safehouse.Core
         {
             if (sheet != null && sheet.HasClass)
             {
+                // 《Combat Sense》 (always on): Awareness instead, when it is better
+                if (sheet.Arts.Any(pick => pick.ArtId == "assault-3") && sheet.SkillValue("awareness") > sheet.SkillValue("tactics"))
+                {
+                    return (sheet.SkillValue("awareness"), sheet.SkillLevels["awareness"]);
+                }
+
                 return (sheet.SkillValue("tactics"), sheet.SkillLevels["tactics"]);
             }
 
@@ -614,10 +680,13 @@ namespace Safehouse.Core
         {
             var rate = entry.Rate - token.ConditionMinus - MovePenalty(token) + modifier;
             var roll = DualRoll.Roll(rate, entry.Level, random);
-            var extra = (modifier != 0 ? $" (mod {modifier:+0;-0})" : "") + (token.ConditionMinus > 0 ? $" (cond −{token.ConditionMinus})" : "")
-                + (MovePenalty(token) > 0 ? $" ({token.Moving} move −{MovePenalty(token)})" : "");
-            return (roll, Describe(token.Name, entry.Label + extra, rate, roll));
+            return (roll, Describe(token.Name, entry.Label + Extras(token, modifier), rate, roll));
         }
+
+        /// <summary>What changed a check's rate, for the log.</summary>
+        public static string Extras(SessionToken token, int modifier) =>
+            (modifier != 0 ? $" (mod {modifier:+0;-0})" : "") + (token.ConditionMinus > 0 ? $" (cond −{token.ConditionMinus})" : "")
+                + (MovePenalty(token) > 0 ? $" ({token.Moving} move −{MovePenalty(token)})" : "");
 
         // ---- attacking (p140-147) ----
 
@@ -652,10 +721,30 @@ namespace Safehouse.Core
 
             var cover = InCover(session, attacker, target) ? 20 : 0;
             var moving = MovePenalty(attacker) + MovingTargetPenalty(target);
+            var arts = GmArts.AttackBonus(attacker, target);
+            if (arts != 0)
+            {
+                modifier += arts;
+                lines.Add($"  Arts: {arts:+0;-0}%.");
+            }
+
             var weapon = Weapon(attacker, rules);
             if (weapon == null)
             {
-                return Strike(session, attacker, target, skill, modifier - moving, rules, random, lines);
+                return Strike(session, attacker, target, skill, modifier - moving, sheets, rules, random, lines);
+            }
+
+            if (attacker.Limited && attacker.Rounds <= 0)
+            {
+                if (Squares(attacker, target) > 1)
+                {
+                    throw new ValidationException(attacker.Reserve > 0
+                        ? $"{attacker.Name}'s weapon is empty: reload first."
+                        : $"{attacker.Name} is out of ammunition.");
+                }
+
+                var hands = attacker.With(clearWeapon: true);
+                return Strike(session, hands, target, AttackSkill(hands, sheets(attacker), rules), modifier - moving, sheets, rules, random, lines);
             }
 
             var band = Band(meters);
@@ -673,13 +762,26 @@ namespace Safehouse.Core
                 (cover > 0 ? ", target in cover" : "") +
                 (MovePenalty(attacker) > 0 ? $", after a {attacker.Moving} move" : "") +
                 (MovingTargetPenalty(target) > 0 ? ", target running" : "") + ".");
-            int hits = 0, crits = 0;
+            int hits = 0, crits = 0, spent = 0;
             var penetrated = false;
+            var perShot = Math.Max(1, Supplies.Magazine(attacker.WeaponClass).PerAction / mode.Shots.Count);
             foreach (var shot in mode.Shots)
             {
+                if (attacker.Limited)
+                {
+                    if (spent >= attacker.Rounds)
+                    {
+                        lines.Add("  Click: the magazine is empty.");
+                        break;
+                    }
+
+                    spent = Math.Min(attacker.Rounds, spent + perShot);
+                }
+
                 var rate = skill.Rate + rangeMod.Value + shot - attacker.ConditionMinus - cover - moving + modifier;
-                var roll = DualRoll.Roll(rate, skill.Level, random);
-                lines.Add("  " + Describe(attacker.Name, "shot", rate, roll));
+                DualRoll roll;
+                (session, roll) = GmArts.Roll(session, attackerId, skill.Skill, rate, skill.Level, random, lines);
+                lines.Add("  " + Describe(attacker.Name, "shot", rate + GmArts.Bonus(attacker, skill.Skill), roll));
                 if (roll.Fumble)
                 {
                     lines.Add("  Fumble: the rest of the burst is lost (roll SFT for what went wrong).");
@@ -703,29 +805,65 @@ namespace Safehouse.Core
                 }
             }
 
+            session = GmArts.Done(session, attackerId, skill.Skill);
+            attacker = session.Token(attackerId);
+            target = session.Token(targetId);
+            if (attacker.Limited)
+            {
+                attacker = attacker.With(rounds: attacker.Rounds - spent, fired: attacker.Fired + spent);
+                session = session.Replace(attacker);
+                lines.Add($"  {spent} rounds fired, {attacker.Rounds} left in the weapon.");
+            }
+
             if (hits == 0)
             {
                 lines.Add("  No hits.");
                 return session.Note(lines.ToArray());
             }
 
-            var dice = penetrated ? cartridge.Penetrating : cartridge.NonPenetrating;
+            var softened = penetrated ? GmArts.Find(target, TokenEffect.Soften) : null;
+            if (softened != null)
+            {
+                target = GmArts.Drop(target, softened);
+                lines.Add($"  [{softened.Name}] {target.Name} takes it as if it had not penetrated.");
+            }
+
+            var dice = penetrated && softened == null ? cartridge.Penetrating : cartridge.NonPenetrating;
             var rolled = dice.Roll(random) + (mode.HitBonus.TryGetValue(hits, out var bonus) ? bonus.Roll(random) : 0);
             for (var i = 0; i < crits; i++)
             {
                 rolled += rules.CriticalBonus.Roll(random);
             }
 
+            rolled += GmArts.Masters(attacker, sheets(attacker), random);
+            var rifle = skill.Skill == "rifle" || skill.Skill == "sniping";
+            var protection = armor.Protection;
+            var pinhole = rifle && protection > 0 ? GmArts.Find(attacker, TokenEffect.Pinhole) : null;
+            if (pinhole != null)
+            {
+                attacker = GmArts.Drop(attacker, pinhole);
+                protection = 0;
+                lines.Add($"  [{pinhole.Name}] the armor's protection does not count.");
+            }
+
             lines.Add($"  {hits} hit(s), {(penetrated ? "penetrating" : "stopped by armor")}: {rolled} damage" +
-                (armor.Protection > 0 ? $" − {armor.Protection} protection" : "") + ".");
-            target = Land(target, rolled - armor.Protection, penetrated, mode.PenaltyRoll, 0, rules.ShootingPenalty,
+                (protection > 0 ? $" − {protection} protection" : "") + ".");
+            var maim = rifle && rolled - protection >= 10 ? GmArts.Find(attacker, TokenEffect.Maim) : null;
+            if (maim != null)
+            {
+                attacker = GmArts.Drop(attacker, maim);
+                lines.Add($"  [{maim.Name}] damage penalty −5.");
+            }
+
+            session = session.Replace(attacker);
+            target = Land(target, rolled - protection, penetrated, mode.PenaltyRoll - (maim != null ? 5 : 0), 0, rules.ShootingPenalty,
                 sheets(target), rules, random, lines);
             return session.Replace(target, lines);
         }
 
         private static GmSession Strike(GmSession session, SessionToken attacker, SessionToken target,
-            (int Rate, int Level, string Skill) skill, int modifier, GundogFightNumbers rules,
-            PythonRandom random, List<string> lines)
+            (int Rate, int Level, string Skill) skill, int modifier, Func<SessionToken, GundogSheet> sheets,
+            GundogFightNumbers rules, PythonRandom random, List<string> lines)
         {
             if (Squares(attacker, target) > 1)
             {
@@ -733,9 +871,12 @@ namespace Safehouse.Core
             }
 
             var rate = skill.Rate - attacker.ConditionMinus + modifier;
-            var roll = DualRoll.Roll(rate, skill.Level, random);
             lines.Add($"{attacker.Name} strikes {target.Name}.");
-            lines.Add("  " + Describe(attacker.Name, "Martial Arts", rate, roll));
+            var bonus = GmArts.Bonus(attacker, skill.Skill);
+            DualRoll roll;
+            (session, roll) = GmArts.Roll(session, attacker.TokenId, skill.Skill, rate, skill.Level, random, lines);
+            session = GmArts.Done(session, attacker.TokenId, skill.Skill);
+            lines.Add("  " + Describe(attacker.Name, "Martial Arts", rate + bonus, roll));
             if (!roll.Success)
             {
                 return session.Note(lines.ToArray());
@@ -744,8 +885,15 @@ namespace Safehouse.Core
             var armor = rules.Armor(target.ArmorClass);
             var tier = rules.Unarmed.FirstOrDefault(row => skill.Rate < row.BelowRate) ?? rules.Unarmed.Last();
             var penetrated = roll.Critical || skill.Level + roll.Achievement >= armor.ArmorValue;
-            var rolled = (penetrated ? tier.Penetrating : tier.NonPenetrating).Roll(random) + skill.Level
-                + (roll.Critical ? rules.CriticalBonus.Roll(random) : 0);
+            var softened = penetrated ? GmArts.Find(target, TokenEffect.Soften) : null;
+            if (softened != null)
+            {
+                target = GmArts.Drop(target, softened);
+                lines.Add($"  [{softened.Name}] {target.Name} takes it as if it had not penetrated.");
+            }
+
+            var rolled = (penetrated && softened == null ? tier.Penetrating : tier.NonPenetrating).Roll(random) + skill.Level
+                + GmArts.Masters(attacker, sheets(attacker), random) + (roll.Critical ? rules.CriticalBonus.Roll(random) : 0);
             lines.Add($"  {(penetrated ? "Penetrating" : "Blunted")}: {rolled} damage" +
                 (armor.Protection > 0 ? $" − {armor.Protection} protection" : "") + ".");
             target = Land(target, rolled - armor.Protection, penetrated, 0, tier.Shock, rules.MeleePenalty, null, rules,
@@ -949,7 +1097,8 @@ namespace Safehouse.Core
             var tokens = new List<SessionToken>();
             foreach (var token in session.Tokens)
             {
-                var body = token.With(lightWound: 0, shock: 0, moving: Still);
+                var body = token.With(lightWound: 0, shock: 0, moving: Still, actionsLeft: 1, acted: false, moved: 0,
+                    effects: GmArts.Lasting(token));
                 if (body.Dead)
                 {
                     tokens.Add(body);
@@ -993,7 +1142,23 @@ namespace Safehouse.Core
                 tokens.Add(body);
             }
 
-            return session.With(tokens: tokens, round: round, log: session.Log.Concat(lines));
+            return session.With(tokens: tokens, round: round, log: session.Log.Concat(lines), order: Enumerable.Empty<string>());
+        }
+
+        /// <summary>
+        /// The order both sides act in: the side that won the tactics check first, then by Tactics success rate,
+        /// its level, and a 1D9 (p135).
+        /// </summary>
+        private static GmSession Ordered(GmSession session, string first, List<string> lines,
+            Func<SessionToken, GundogSheet> sheets, GundogFightNumbers rules, PythonRandom random)
+        {
+            var order = session.Tokens.Where(token => !token.Out)
+                .Select(token => (Token: token, Tactics: Tactics(token, sheets(token), rules), Die: random.RandRange(9)))
+                .OrderBy(entry => entry.Token.Side == first ? 0 : 1).ThenByDescending(entry => entry.Tactics.Rate)
+                .ThenByDescending(entry => entry.Tactics.Level).ThenByDescending(entry => entry.Die)
+                .Select(entry => entry.Token).ToList();
+            lines.Add("  Order: " + string.Join(", ", order.Select(token => token.Name)) + ".");
+            return session.With(order: order.Select(token => token.TokenId), log: session.Log.Concat(lines));
         }
 
         /// <summary>The tactics check: each side's best tactician rolls Tactics; the higher achievement acts first.</summary>
@@ -1015,21 +1180,25 @@ namespace Safehouse.Core
             {
                 var a = Tactics(ours, sheets(ours), rules);
                 var b = Tactics(theirs, sheets(theirs), rules);
-                var rollA = DualRoll.Roll(a.Rate, a.Level, random);
-                var rollB = DualRoll.Roll(b.Rate, b.Level, random);
+                DualRoll rollA, rollB;
+                (session, rollA) = GmArts.Roll(session, ours.TokenId, "tactics", a.Rate, a.Level, random, lines);
+                (session, rollB) = GmArts.Roll(session, theirs.TokenId, "tactics", b.Rate, b.Level, random, lines);
+                a.Rate += GmArts.Bonus(ours, "tactics");
+                b.Rate += GmArts.Bonus(theirs, "tactics");
                 lines.Add("  " + Describe(ours.Name, "Tactics", a.Rate, rollA));
                 lines.Add("  " + Describe(theirs.Name, "Tactics", b.Rate, rollB));
                 if (rollA.Achievement != rollB.Achievement)
                 {
                     lines.Add(rollA.Achievement > rollB.Achievement ? "  The party acts first." : "  The enemy acts first.");
-                    return session.Note(lines.ToArray());
+                    return Ordered(session, rollA.Achievement > rollB.Achievement ? SessionToken.Party : SessionToken.Enemy,
+                        lines, sheets, rules, random);
                 }
 
                 lines.Add("  Tie, roll again.");
             }
 
             lines.Add("  Still tied: the party acts first.");
-            return session.Note(lines.ToArray());
+            return Ordered(session, SessionToken.Party, lines, sheets, rules, random);
         }
 
         // ---- free dice ----
@@ -1080,9 +1249,15 @@ namespace Safehouse.Core
         /// back with at least 1 in head and thorax; downed leaves the thorax at 0), and XP and roubles awarded.
         /// </summary>
         public static Profile Settle(Profile profile, SessionToken token, string status, int xp, int roubles,
-            IEnumerable<string> itemIds = null, IReadOnlyDictionary<string, ItemDefinition> catalog = null)
+            IEnumerable<string> itemIds = null, IReadOnlyDictionary<string, ItemDefinition> catalog = null,
+            GearData gear = null)
         {
             var settled = SettleBody(profile, token, status, xp, roubles);
+            if (gear != null)
+            {
+                settled = Supplies.Consume(settled, gear, token.Fired, token.Meds); // what was used up here is gone
+            }
+
             var stash = settled.Stash;
             foreach (var itemId in itemIds ?? Enumerable.Empty<string>())
             {

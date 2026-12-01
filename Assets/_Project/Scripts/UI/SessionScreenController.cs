@@ -119,6 +119,7 @@ namespace Safehouse.UI
         {
             _root = GetComponent<UIDocument>().rootVisualElement;
             Chrome.Backdrop.Apply(_root);
+            HelpOverlay.Attach(_root, "session");
             _left = _root.Q<ScrollView>("session-left");
             _tools = _root.Q<VisualElement>("session-tools");
             _board = _root.Q<VisualElement>("session-board");
@@ -773,7 +774,8 @@ namespace Safehouse.UI
             }
 
             _left.Add(Caption("TOKENS"));
-            foreach (var token in _session.Tokens.OrderBy(token => token.Side).ThenBy(token => token.Name))
+            foreach (var token in _session.Tokens.OrderBy(token => Turn(token) ?? int.MaxValue)
+                .ThenBy(token => token.Side).ThenBy(token => token.Name))
             {
                 _left.Add(TokenCard(token));
             }
@@ -874,6 +876,13 @@ if (IsGm)
         }
 
         /// <summary>The first open square near the left (party) or right (enemy) edge.</summary>
+        /// <summary>The token's place in this round's order, from 1; null if the order is not rolled.</summary>
+        private int? Turn(SessionToken token)
+        {
+            var index = _session.Order.ToList().IndexOf(token.TokenId);
+            return index < 0 ? (int?)null : index + 1;
+        }
+
         private VisualElement TokenCard(SessionToken token)
         {
             var card = new Button(() =>
@@ -889,12 +898,17 @@ if (IsGm)
             dot.AddToClassList("token-dot");
             dot.AddToClassList(token.Side == SessionToken.Party ? "token-party" : "token-enemy");
             top.Add(dot);
-            top.Add(Tag(token.Name.ToUpperInvariant(), "token-card-name"));
+            top.Add(Tag((Turn(token) is int turn ? turn + ". " : "") + token.Name.ToUpperInvariant(), "token-card-name"));
             if (Online && _view.Seats.TryGetValue(token.TokenId, out var player))
             {
                 top.Add(Tag("  " + player, "text-label"));
             }
             top.Add(new VisualElement { style = { flexGrow = 1 } });
+            if (_session.Round > 0 && !token.Out)
+            {
+                top.Add(Tag(token.ActionsLeft > 0 ? $"ACT {token.ActionsLeft}  " : "DONE  ", "text-label"));
+            }
+
             top.Add(Tag(State(token), token.Out ? "text-danger" : "text-label"));
             card.Add(top);
             card.Add(Bar(token));
@@ -949,6 +963,10 @@ if (IsGm)
                 _tools.Add(Small("INITIATIVE", () => Change(session => GmRules.Initiative(session, SheetOf, Rules, _random))));
                 _tools.Add(Small("NEXT ROUND", () => Change(session => GmRules.NextRound(session, SheetOf, Rules, _random)),
                     primary: true));
+                if (_session.Round > 0)
+                {
+                    _tools.Add(Small("END COMBAT", () => Change(GmTable.EndFight)));
+                }
             }
         }
 
@@ -995,8 +1013,10 @@ if (IsGm)
                     if (selected != null && _tool == Tool.Move && !selected.Out && _session.Round > 0)
                     {
                         var squares = Math.Abs(selected.X - x) + Math.Abs(selected.Y - y);
-                        cell.EnableInClassList("board-reach", squares > 0 && squares <= reach.Normal);
-                        cell.EnableInClassList("board-reach-far", squares > reach.Normal && squares <= reach.Full);
+                        var total = squares + selected.Moved;
+                        var done = IsPlayer && selected.Acted;
+                        cell.EnableInClassList("board-reach", !done && squares > 0 && total <= reach.Normal);
+                        cell.EnableInClassList("board-reach-far", !done && squares > 0 && total > reach.Normal && total <= reach.Full);
                     }
 
                     cell.RegisterCallback<ClickEvent>(_ => ClickCell(cx, cy));
@@ -1361,8 +1381,55 @@ if (IsGm)
                 _right.Add(conditions);
             }
 
+            if (_session.Round > 0)
+            {
+                _right.Add(Muted($"This round: {token.ActionsLeft} action(s) left, {token.Moved} square(s) moved" +
+                    (token.GmModifier != 0 ? $", GM {token.GmModifier:+0;-0}% on the next roll" : "") + "."));
+            }
+
+            if (token.Effects.Count > 0)
+            {
+                _right.Add(Muted("Arts at work: " + string.Join(", ", token.Effects.Select(effect => effect.Name)) + "."));
+            }
+
+            if (IsGm)
+            {
+                var turnRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap } };
+                turnRow.Add(Small("+1 ACTION", () => Change(session =>
+                {
+                    var current = session.Token(token.TokenId);
+                    return session.Replace(current.With(actionsLeft: Math.Min(9, current.ActionsLeft + 1)),
+                        new[] { $"GM: {current.Name} gets another action." });
+                })));
+                turnRow.Add(Small("NEW TURN", () => Change(session => GmTable.Refresh(session, token.TokenId))));
+                _right.Add(turnRow);
+                if (Online && token.IsPc)
+                {
+                    var odds = Row();
+                    odds.Add(Tag("PLAYER'S NEXT ROLL", "text-label"));
+                    odds.Add(new VisualElement { style = { flexGrow = 1 } });
+                    foreach (var step in new[] { -10, 10 })
+                    {
+                        var amount = step;
+                        if (amount > 0)
+                        {
+                            odds.Add(Tag(token.GmModifier.ToString("+0;-0;0"), "stepper-value"));
+                        }
+
+                        odds.Add(Step(amount > 0 ? "+" : "−", () => Change(session =>
+                        {
+                            var current = session.Token(token.TokenId);
+                            return session.Replace(current.With(gmModifier: Math.Max(-200, Math.Min(200, current.GmModifier + amount))));
+                        })));
+                    }
+
+                    _right.Add(odds);
+                }
+            }
+
             if (Mine(token))
             {
+                var bonus = IsPlayer ? token.GmModifier : _modifier;
                 _right.Add(Caption("ATTACK"));
                 var target = _targetId == null ? null : _session.Tokens.FirstOrDefault(entry => entry.TokenId == _targetId);
                 if (target == null)
@@ -1378,21 +1445,27 @@ if (IsGm)
                         (!sight ? ", NO LINE OF SIGHT" : GmRules.InCover(_session, token, target) ? ", in cover −20%" : "") +
                         (GmRules.MovingTargetPenalty(target) > 0 ? ", running −20%" : "") + "."));
                     var attack = Row();
-                    attack.Add(ModifierStepper());
+                    if (IsGm)
+                    {
+                        attack.Add(ModifierStepper());
+                    }
+
                     attack.Add(new VisualElement { style = { flexGrow = 1 } });
                     attack.Add(Small("ATTACK", () =>
                     {
                         if (IsPlayer)
                         {
-                            Act(new TableCommand(TableCommand.Attack, token.TokenId, modifier: _modifier, targetId: target.TokenId));
+                            Act(new TableCommand(TableCommand.Attack, token.TokenId, targetId: target.TokenId));
                             return;
                         }
 
-                        Change(session => GmRules.Attack(session, token.TokenId, target.TokenId, SheetOf, Rules, _random, _modifier));
+                        Change(session => GmTable.Spend(GmRules.Attack(session, token.TokenId, target.TokenId, SheetOf, Rules,
+                            _random, _modifier), token.TokenId));
                     }, primary: true));
                     _right.Add(attack);
                 }
 
+                RenderSupplies(token, target);
                 _right.Add(Caption("CHECKS"));
                 foreach (var entry in GmRules.Palette(token, sheet, Rules))
                 {
@@ -1401,16 +1474,17 @@ if (IsGm)
                     {
                         if (IsPlayer)
                         {
-                            Act(new TableCommand(TableCommand.Check, token.TokenId, label: chosen.Label, modifier: _modifier));
+                            Act(new TableCommand(TableCommand.Check, token.TokenId, label: chosen.Label));
                             return;
                         }
 
-                        Change(session => session.Note(GmRules.Check(session.Token(token.TokenId), chosen, _modifier, _random).Line));
+                        Change(session => GmArts.Check(session, token.TokenId, chosen, _modifier,
+                            SheetOf(token), Rules, _random).Session);
                     });
                     row.AddToClassList("palette-row");
                     row.Add(Tag(entry.Label, "palette-name"));
                     row.Add(new VisualElement { style = { flexGrow = 1 } });
-                    row.Add(Tag($"{entry.Rate - token.ConditionMinus - GmRules.MovePenalty(token) + _modifier}%", "palette-rate"));
+                    row.Add(Tag($"{entry.Rate - token.ConditionMinus - GmRules.MovePenalty(token) + bonus + GmArts.Bonus(token, GmArts.SkillOf(entry, token, sheet, Rules))}%", "palette-rate"));
                     _right.Add(row);
                 }
 
@@ -1426,16 +1500,16 @@ if (IsGm)
                         {
                             if (IsPlayer)
                             {
-                                Act(new TableCommand(TableCommand.Art, token.TokenId, artKey: key));
+                                Act(new TableCommand(TableCommand.Art, token.TokenId, targetId: target?.TokenId, artKey: key));
                                 return;
                             }
 
                             Change(session =>
                         {
                             var current = session.Token(token.TokenId);
-                            var used = spent ? current.ArtsUsed.Where(entry => entry != key) : current.ArtsUsed.Concat(new[] { key });
-                            return session.Replace(current.With(artsUsed: used),
-                                new[] { $"{current.Name}: {art.Name} {(spent ? "restored" : "used")}." });
+                            return !spent ? GmArts.Play(session, token.TokenId, pick, target?.TokenId, _random)
+                                : session.Replace(current.With(artsUsed: current.ArtsUsed.Where(entry => entry != key)),
+                                    new[] { $"GM: {current.Name} may use {art.Name} again." });
                         });
                         });
                         row.AddToClassList("palette-row");
@@ -1443,7 +1517,8 @@ if (IsGm)
                         row.tooltip = art.Summary;
                         row.Add(Tag((spent ? "USED  " : "") + art.Name + (pick.Choice.Length > 0 ? $" ({pick.Choice})" : ""), "palette-name"));
                         row.Add(new VisualElement { style = { flexGrow = 1 } });
-                        row.Add(Tag(art.Timing, "art-timing"));
+                        row.Add(Tag(GmArts.IsPassive(pick.ArtId) ? "Always on"
+                            : art.Timing + (GmArts.Automatic(pick.ArtId) ? "" : "  ·  GM"), "art-timing"));
                         _right.Add(row);
                     }
                 }
@@ -1877,6 +1952,57 @@ if (IsGm)
             return button;
         }
 
+        /// <summary>The weapon's rounds and RELOAD, and the medicine the token carries, for the target or itself.</summary>
+        private void RenderSupplies(SessionToken token, SessionToken target)
+        {
+            if (token.Limited)
+            {
+                var ammo = Row();
+                ammo.Add(Tag($"AMMO {token.Rounds} + {token.Reserve}", token.Rounds == 0 ? "text-danger" : "text-label"));
+                ammo.Add(new VisualElement { style = { flexGrow = 1 } });
+                ammo.Add(Small("RELOAD", () =>
+                {
+                    if (IsPlayer)
+                    {
+                        Act(new TableCommand(TableCommand.Reload, token.TokenId));
+                        return;
+                    }
+
+                    Change(session => GmTable.Spend(GmTable.Reload(session, token.TokenId), token.TokenId));
+                }));
+                _right.Add(ammo);
+            }
+
+            var carried = token.Meds.Where(med => med.Left > 0).ToList();
+            if (carried.Count == 0)
+            {
+                return;
+            }
+
+            var patient = target != null && GmRules.Squares(token, target) <= 1 ? target : token;
+            _right.Add(Caption("MEDICINE  ·  ON " + (patient == token ? "SELF" : patient.Name.ToUpperInvariant())));
+            foreach (var med in carried)
+            {
+                var itemId = med.ItemId;
+                var row = new Button(() =>
+                {
+                    if (IsPlayer)
+                    {
+                        Act(new TableCommand(TableCommand.Aid, token.TokenId, targetId: patient.TokenId, artKey: itemId));
+                        return;
+                    }
+
+                    Change(session => GmTable.Spend(GmTable.Aid(session, token.TokenId, patient.TokenId, itemId, SheetOf, Rules,
+                        _random, _modifier), token.TokenId));
+                });
+                row.AddToClassList("palette-row");
+                row.Add(Tag(Catalog.TryGetValue(itemId, out var item) ? item.Name : itemId, "palette-name"));
+                row.Add(new VisualElement { style = { flexGrow = 1 } });
+                row.Add(Tag((med.Kit ? "Medicine" : $"bleed −{med.Stops}D6") + $"  ×{med.Left}", "art-timing"));
+                _right.Add(row);
+            }
+        }
+
         private VisualElement ModifierStepper()
         {
             var row = Row();
@@ -2096,7 +2222,7 @@ if (IsGm)
                         ? entry
                         : (Status: token.Out ? CharacterSheet.Downed : CharacterSheet.Active, Xp: 0, Roubles: 0);
                     var items = _rewards.TryGetValue(token.TokenId, out var rewards) ? rewards : new List<string>();
-                    var after = GmRules.Settle(profile, token, choice.Status, choice.Xp, choice.Roubles, items, Catalog);
+                    var after = GmRules.Settle(profile, token, choice.Status, choice.Xp, choice.Roubles, items, Catalog, Gear);
                     if (session.Profile.ProfileId == after.ProfileId)
                     {
                         session.Commit(after);

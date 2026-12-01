@@ -57,6 +57,11 @@ namespace Safehouse.Data
                 ["kills"] = KillsJson(expedition.Kills),
                 ["arts_used"] = new JObject(expedition.ArtsUsed.Select(pair =>
                     new JProperty(pair.Key, new JArray(pair.Value)))),
+                ["spent"] = expedition.Spent == null ? (JToken)JValue.CreateNull() : new JObject(expedition.Spent.Select(pair =>
+                    new JProperty(pair.Key, new JObject
+                    {
+                        ["rounds"] = pair.Value.Rounds, ["heal"] = pair.Value.Heal, ["treated"] = pair.Value.Treated,
+                    }))),
             };
         }
 
@@ -111,7 +116,9 @@ namespace Safehouse.Data
                 raw["log"].Select(token => token.Value<string>()).ToList(),
                 new RngState(rng[0].Value<int>(), words, sequence[PythonRandom.StateLength].Value<int>(),
                     rng[2].Type == JTokenType.Null ? (double?)null : rng[2].Value<double>()),
-                resumedMode, route, locationId, nodesVisited, ReadKills(raw["kills"]), ReadArtsUsed(raw["arts_used"]));
+                resumedMode, route, locationId, nodesVisited, ReadKills(raw["kills"]), ReadArtsUsed(raw["arts_used"]),
+                (raw["spent"] as JObject)?.Properties().ToDictionary(entry => entry.Name, entry => new SupplyUse(
+                    entry.Value.Value<int>("rounds"), entry.Value.Value<int>("heal"), entry.Value.Value<int>("treated"))));
         }
 
         private static JObject KillsJson(IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> kills)

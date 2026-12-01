@@ -1,0 +1,494 @@
+{
+  "topics": [
+    {
+      "id": "start",
+      "screen": "",
+      "headings": [],
+      "title": "Getting started",
+      "lines": [
+        "Safehouse is a solo game whose characters you bring to a tabletop session with friends. You gear up, go on trips and grow alone; only SESSION is played together.",
+        "# Your first half hour",
+        "- CHARACTER: name your recruit, choose a main and a sub class, spread the ability points, pick arts, then SAVE CHANGES.",
+        "- GEAR: check that a weapon, ammunition of its caliber and medicine are worn. Carry spare ammunition and medicine in the rig or backpack: they run out.",
+        "- SCAVENGE: choose a map and LAUNCH. Come home alive with what you find and you earn XP.",
+        "- TRADERS: sell what you do not need and buy what you do.",
+        "- HIDEOUT: rest, heal, and build facilities that make everything easier.",
+        "- SESSION: when friends are ready, play a Gundog session on the board.",
+        "# Good to know",
+        "- Everything is saved at once, by itself. There is no save button.",
+        "- The small ? beside a heading explains that part. F1 opens this window, Esc closes it."
+      ]
+    },
+    {
+      "id": "character",
+      "screen": "character",
+      "headings": [
+        "PERSONNEL FILE",
+        "CALLSIGN",
+        "IDENTITY",
+        "SERVICE RECORD",
+        "REWARD POINTS"
+      ],
+      "title": "Character: creating and editing",
+      "lines": [
+        "NEW makes another character; EDIT changes the one that is open. Nothing changes until CREATE CHARACTER or SAVE CHANGES.",
+        "- PROFILE: the name and the story. Only the name is needed.",
+        "- CLASS & ABILITIES: what the character is.",
+        "- SKILLS: what they are good at.",
+        "- ARTS: their special moves, each usable once per mission.",
+        "- GROWTH: spending XP. It appears when you edit a character that has a class.",
+        "The left side shows the result: durability (health at the table), movement, how much they can carry before it slows them down, and unspent XP.",
+        "A character without a class fights trips by simpler rules. Choose a class to use skills and arts.",
+        "A character on a trip or at an online table cannot be edited."
+      ]
+    },
+    {
+      "id": "abilities",
+      "screen": "character",
+      "headings": [
+        "MAIN CLASS",
+        "SUB CLASS",
+        "ABILITIES"
+      ],
+      "title": "Character: class and abilities",
+      "lines": [
+        "Choose one main and one sub class. They decide which arts you can take and raise the skills that suit them.",
+        "Strength to Charisma share a pool of bonus points; the note on the screen shows how many are left. Build must stay within 2 of Strength. Looks is free.",
+        "- Strength and Build: health, and how much you carry without a penalty.",
+        "- The other abilities raise the skills of their family. The SKILLS tab shows the result."
+      ]
+    },
+    {
+      "id": "skills",
+      "screen": "character",
+      "headings": [
+        "SKILLS"
+      ],
+      "title": "Character: skills and dice",
+      "lines": [
+        "A skill is a percentage: class bonus + base from abilities + 10 for each level.",
+        "# How a check works",
+        "- Two ten-sided dice make a number from 1 to 100. At or under your percentage is a success.",
+        "- A success also has an achievement value: higher is better, and some tasks need a certain value.",
+        "- A critical is an outstanding success; a fumble is a disaster.",
+        "Wounds, moving and darkness lower the percentage; aids, arts and the GM can raise it."
+      ]
+    },
+    {
+      "id": "arts",
+      "screen": "character",
+      "headings": [
+        "ARTS",
+        "TAKEN"
+      ],
+      "title": "Character: arts",
+      "lines": [
+        "Arts are special moves. A new character takes 3 from the main class and 2 from the sub class or the common list; XP buys more.",
+        "Each can be used once per mission. Some always work and need no button.",
+        "Arts of a class you no longer have are dropped when you change class.",
+        "Some ask you to choose a weapon or a skill when you take them."
+      ]
+    },
+    {
+      "id": "growth",
+      "screen": "character",
+      "headings": [
+        "ABILITY  ·",
+        "SKILL  ·",
+        "ART  ·"
+      ],
+      "title": "Character: growing with XP",
+      "lines": [
+        "Coming home from a trip on your feet is worth 3 XP. A GM awards XP when a session is settled.",
+        "- An ability +1: 5 XP (at most 10).",
+        "- A skill +1 level: as much XP as the new level.",
+        "- A new art: 3 XP."
+      ]
+    },
+    {
+      "id": "gear",
+      "screen": "gear",
+      "headings": [
+        "LOADOUT"
+      ],
+      "title": "Gear: what you wear",
+      "lines": [
+        "Drag an item from the stash onto its slot, or select it and press EQUIP. Drag it back, or TAKE OFF, to remove it.",
+        "- Weapon and ammunition must share a caliber. Taking a weapon off unloads it.",
+        "- Helmet and armor stop bullets up to their class.",
+        "- Meds is the medicine used in fights on trips.",
+        "- The < and > at the top switch between your characters.",
+        "The middle shows each body part's health: green is whole, yellow hurt, red lost or injured. When the head or the thorax reaches 0 the character goes down.",
+        "DEPLOY takes you to SCAVENGE."
+      ]
+    },
+    {
+      "id": "carried",
+      "screen": "gear",
+      "headings": [
+        "CARRIED"
+      ],
+      "title": "Gear: what you carry",
+      "lines": [
+        "What lies in the rig and backpack comes with you. Put spare ammunition and medicine here.",
+        "# Ammunition and medicine run out",
+        "- One ammunition item is one magazine: pistol 15 rounds, rifle and SMG 30, shotgun 6, marksman 20, bolt-action 5, machine gun 100.",
+        "- Ammunition in the stash stays at home. Only the ammo slot, rig and backpack count.",
+        "- A part-used magazine or kit is remembered until it is empty; then the item is gone.",
+        "Carrying too much shows OVERLOADED at the bottom and lowers shooting, fighting and athletics on trips."
+      ]
+    },
+    {
+      "id": "stash",
+      "screen": "gear",
+      "headings": [
+        "STASH"
+      ],
+      "title": "Gear: the stash",
+      "lines": [
+        "- Drag to move. Press R while dragging, or with the item selected, to turn it.",
+        "- Search and the ALL / MEDS / BARTER buttons dim everything else.",
+        "- SORT packs the stash, the largest items first.",
+        "- Select an item to see its value. TO BACKPACK and TO STASH move it across.",
+        "A bigger personal room (HIDEOUT) makes a bigger stash."
+      ]
+    },
+    {
+      "id": "hideout",
+      "screen": "hideout",
+      "headings": [
+        "HIDEOUT"
+      ],
+      "title": "Hideout: fuel, rest and treatment",
+      "lines": [
+        "# Fuel",
+        "- The generator burns fuel only while the game is open.",
+        "- Pour a propane tank (25), an expeditionary tank (60) or a metal tank (100) from the stash, or buy 25 fuel for 10,000.",
+        "- Without fuel you still rest slowly, but treatment, discounts and other powered help stop and no new craft can start. Crafts already running go on.",
+        "# Rest",
+        "- A character at home recovers 20 health an hour, even while the game is closed. Rest space, medstation, heating and illumination make it faster.",
+        "- Head and thorax heal first. A downed character gets up when both are whole.",
+        "- Nobody recovers on a trip or at an online table.",
+        "# Treatment",
+        "- With a medstation and power, TREAT heals everything at once for roubles."
+      ]
+    },
+    {
+      "id": "facilities",
+      "screen": "hideout",
+      "headings": [
+        "FACILITIES"
+      ],
+      "title": "Hideout: facilities and crafting",
+      "lines": [
+        "UPGRADE costs roubles and needs the facilities listed. Facilities are shared by all your characters.",
+        "# What they do",
+        "- Generator, Solar power: less fuel burned.",
+        "- Rest space, Medstation, Heating, Illumination: faster rest.",
+        "- Illumination, Vents, Air filtering: faster crafting.",
+        "- Workbench, Medstation, Nutrition, Lavatory, Booze: crafting; each level is another job at once.",
+        "- Library: teaches new recipes.  Shooting range: more ammunition from every craft.",
+        "- Intelligence center: cheaper purchases and shorter simulated trips.",
+        "- Security: brings home part of what downed members were carrying on simulated trips.",
+        "- Water collector, Scav case, Bitcoin farm: make water, random finds, bitcoin from graphics cards.",
+        "# Crafting",
+        "- The materials must be in the open character's stash. Press START, come back later, press COLLECT.",
+        "- Time passes while the game is closed."
+      ]
+    },
+    {
+      "id": "traders",
+      "screen": "traders",
+      "headings": [
+        "OFFERS"
+      ],
+      "title": "Traders: buying",
+      "lines": [
+        "Pick a trader at the top. Select an offer, or drag it to the TRADE tray, then BUY.",
+        "- LL is the loyalty level it needs. Spending (selling counts too) and standing from quests raise loyalty.",
+        "- The number below the price is the stock left. It refills when the timer at the top runs out.",
+        "# AV: availability",
+        "- A character with a class must first pass a Procurement check for rarer goods. BUY becomes PROCURE.",
+        "- Success opens that offer for good. Failure means waiting for the restock."
+      ]
+    },
+    {
+      "id": "selling",
+      "screen": "traders",
+      "headings": [
+        "TRADE",
+        "YOUR STASH"
+      ],
+      "title": "Traders: selling",
+      "lines": [
+        "Select an item in your stash, or drag it to the TRADE tray: it shows what this trader pays. SELL takes the money.",
+        "Each trader buys only some things, and pays differently. Look around before selling something valuable.",
+        "Only what is in the stash can be sold, and only while the character is at home and standing."
+      ]
+    },
+    {
+      "id": "scavenge",
+      "screen": "scavenge",
+      "headings": [
+        "SEND OUT"
+      ],
+      "title": "Scavenge: going on a trip",
+      "lines": [
+        "Choose a map, DAY or NIGHT, and a mode, then LAUNCH. The open character goes.",
+        "# MODE SIMULATED",
+        "- The trip runs by the clock: 30, 45 and 60 minutes for the outer, center and deep zones, half as long again at night. You can close the game.",
+        "- After each zone choose GO DEEPER for better finds and more danger, or EXTRACT.",
+        "# MODE DIRECT",
+        "- You move over the map yourself, at once. Nothing waits on a clock.",
+        "# Coming home",
+        "- Extracting on your feet brings the finds home, earns XP and counts for quests.",
+        "- A character who goes down leaves what was found behind (in direct mode, what already reached the stash is safe) and must recover at the HIDEOUT.",
+        "- Ammunition and medicine used are taken away when the trip ends."
+      ]
+    },
+    {
+      "id": "trip",
+      "screen": "scavenge",
+      "headings": [
+        "LOG"
+      ],
+      "title": "Scavenge: on the map",
+      "lines": [
+        "Gold lines lead to the places you can go next. Click one to move; moving can draw a patrol.",
+        "- CACHE: pry it open (loud) or search it quietly.  LOOT: sweep the room, or grab what is in sight.",
+        "- BODY: search it.  NOISE: investigate or avoid it.  BOSS: engage or keep away.",
+        "- EXIT: go deeper, choose the next place if there are several, or extract.",
+        "Louder, longer choices find more but draw more attention.",
+        "Fights are fought for you, with the gear, skills and arts you brought. The card on the right shows health, injuries and rounds left; the log tells what happened.",
+        "If you run low on rounds or health, take the nearest way out."
+      ]
+    },
+    {
+      "id": "quests",
+      "screen": "quests",
+      "headings": [
+        "QUESTS"
+      ],
+      "title": "Quests",
+      "lines": [
+        "Pick a trader to see their quests. Each shows what it wants and what it pays.",
+        "- Items to deliver must be in the stash of the open character. TURN IN takes them.",
+        "- Kills and maps count only if the character comes home alive.",
+        "- LOCKED quests open when the one before is done.",
+        "Quests pay roubles and standing, and standing raises a trader's loyalty level."
+      ]
+    },
+    {
+      "id": "session",
+      "screen": "session",
+      "headings": [
+        "TABLE",
+        "SESSION"
+      ],
+      "title": "Session: the board game",
+      "lines": [
+        "A GM and players play a Gundog session on this board with the characters raised in the solo game.",
+        "# For the GM",
+        "- Type a title, choose the size and map scale, and press NEW.",
+        "- Add characters and NPCs, paint the map, then play. To play with friends elsewhere, put it online.",
+        "# The tools above the board",
+        "- MOVE: click a token, then a square.  TARGET: choose who the selected token attacks.",
+        "- WALL, COVER, DOOR, WINDOW: click or drag squares to paint. ERASE removes them.",
+        "- INITIATIVE: rolls the order.  NEXT ROUND: gives everyone a new action.",
+        "With nothing selected, the right side has the GM's tools; with a token selected, what it can do."
+      ]
+    },
+    {
+      "id": "online",
+      "screen": "session",
+      "headings": [
+        "ONLINE"
+      ],
+      "title": "Session: playing online",
+      "lines": [
+        "Everyone first signs in on SETTINGS, under CLOUD SAVE.",
+        "# The GM",
+        "- Press OPEN THIS SESSION ONLINE and read the code out to the players.",
+        "# The players",
+        "- Type the code and press JOIN, then bring a character. Until the session is settled that character cannot go on trips, trade or be edited: the table has them.",
+        "- Dice are rolled by the server, so nobody can touch them.",
+        "- Moving and acting out of turn or too often is refused; the GM can give +1 ACTION or a NEW TURN.",
+        "LEAVE THE TABLE does not end the session. Join again with the same code."
+      ]
+    },
+    {
+      "id": "tokens",
+      "screen": "session",
+      "headings": [
+        "TOKENS",
+        "BACKGROUND",
+        "ADD A",
+        "ADD AN",
+        "PICTURE",
+        "GM",
+        "TOKEN"
+      ],
+      "title": "Session: tokens and the map",
+      "lines": [
+        "A token is a piece on the board: a character or an NPC.",
+        "- ADD A CHARACTER brings one of yours as they are now: health, weapon, ammunition, medicine, arts.",
+        "- ADD AN NPC: a ready-made enemy, or one from the game.",
+        "- BACKGROUND: a picture under the grid.",
+        "- PICTURE: put png or jpg files in the save folder's media/tokens to give tokens pictures.",
+        "# With a token selected (GM)",
+        "- Change durability; switch DAZED, DOWN, DEAD, BLEED and WOUNDS.",
+        "- +1 ACTION, NEW TURN, and for a player's character a bonus or penalty on their next roll.",
+        "- MAKE ENEMY / MAKE ALLY changes sides. REMOVE takes it off the board: nothing it used is then taken from the character's save."
+      ]
+    },
+    {
+      "id": "fight",
+      "screen": "session",
+      "headings": [
+        "ATTACK",
+        "MEDICINE"
+      ],
+      "title": "Session: fighting",
+      "lines": [
+        "# A round",
+        "- Everyone has one action (attack, check, reload, treat) and may move. INITIATIVE sets the order.",
+        "- The farther you move, the worse your rolls: a normal move -20%, a full move -60% and attacks on you -20%.",
+        "# Attacking",
+        "- TARGET, click the enemy, then ATTACK on the right. It shows the distance and whether there is cover or a wall in the way.",
+        "- Cover is -20% to hit. No line of sight, no shot. Each weapon has ranges it is good at.",
+        "- Bullets that go through armor wound: bleeding, lower rolls, going down, death.",
+        "# Ammunition and medicine",
+        "- AMMO shows rounds loaded + in reserve. RELOAD takes an action.",
+        "- MEDICINE treats yourself, or the target if it stands next to you. Kits need a Medicine check; bandages and the like just stop bleeding. Both take an action.",
+        "- END COMBAT (GM) leaves rounds, stops fighting states, and gives back arts prepared but not used."
+      ]
+    },
+    {
+      "id": "checks",
+      "screen": "session",
+      "headings": [
+        "CHECKS",
+        "DICE"
+      ],
+      "title": "Session: checks, dice and chat",
+      "lines": [
+        "Click a skill under CHECKS to roll it: the percentage shown already counts wounds, movement and arts. Rolling at or under it succeeds.",
+        "# The line under the log",
+        "- Choose who speaks on the left, type, press Enter.",
+        "- 2D6, 1D100, 3D6+2: dice.   1D100<=50: dice against a number.",
+        "- A skill's name rolls it for the speaker, with a bonus if you like: Detection+20. Attack rolls the weapon.",
+        "- SDPT or MDPT roll on the shooting or melee penalty table; add a modifier: SDPT+2.",
+        "- A GM can put S in front of a command to roll in secret: S1D100."
+      ]
+    },
+    {
+      "id": "session-arts",
+      "screen": "session",
+      "headings": [
+        "ARTS"
+      ],
+      "title": "Session: using arts",
+      "lines": [
+        "Click an art to use it. Each works once per mission; used ones say USED.",
+        "- Round arts (+20% and the like) last the round. Outside a fight they count for one check.",
+        "- Arts that follow a roll are used before it here: they wait for the next roll they can change.",
+        "- Arts on someone else need a TARGET first.",
+        "- Always on: works by itself.   GM: the table has no rule for it; the GM decides what happens.",
+        "- Cards still waiting when the GM presses END COMBAT come back.",
+        "The GM can click a used art to give it back."
+      ]
+    },
+    {
+      "id": "stage",
+      "screen": "session",
+      "headings": [
+        "STAGE",
+        "NOTES"
+      ],
+      "title": "Session: music, cut-ins and notes",
+      "lines": [
+        "Put your files in the save folder (SETTINGS, OPEN FOLDER):",
+        "- media/bgm: music.   media/sfx: sounds. (ogg, wav, mp3)",
+        "- media/cutins: pictures for cut-ins. (png, jpg)",
+        "Then choose one and press PLAY, SOUND or CUT-IN; a cut-in can carry a line of text. FLASH and SHAKE need no files.",
+        "Online, players need the same files under the same names in their own folder.",
+        "NOTES are the GM's. They are saved with the session."
+      ]
+    },
+    {
+      "id": "detection",
+      "screen": "session",
+      "headings": [
+        "DETECTION"
+      ],
+      "title": "Session: detection",
+      "lines": [
+        "For when two sides come near each other: who notices whom first, and how far away.",
+        "Set the place (URBAN or FIELD), the light, the ground and how alert the enemy is, then DETECT. Both teams roll and the log tells the result.",
+        "- Darkness makes noticing harder.  Dense ground helps hiding, open ground does the opposite.",
+        "- An unaware enemy rolls worse; one on high alert notices more."
+      ]
+    },
+    {
+      "id": "trs",
+      "screen": "session",
+      "headings": [
+        "TRS"
+      ],
+      "title": "Session: TRS",
+      "lines": [
+        "A Target Range System is a long task in steps, such as infiltrating, hacking or a chase.",
+        "- Build the track: for each range choose the skill, its modifier and how many squares it has.",
+        "- LIMIT is how many turns there are. Press START TRS.",
+        "- Each turn everyone presses ROLL to advance. Rolling again in the same turn is harder each time, shown as a minus, and failing stops that runner for the turn.",
+        "- NEXT LIMIT starts the next turn. Whoever passes the last range is CLEAR.",
+        "- END TRS takes the track away."
+      ]
+    },
+    {
+      "id": "settle",
+      "screen": "session",
+      "headings": [
+        "END OF SESSION",
+        "FIND AN ITEM",
+        "SETTLE"
+      ],
+      "title": "Session: settling",
+      "lines": [
+        "When the session is over the GM presses SETTLE THE SESSION.",
+        "- For each character choose ACTIVE or DOWNED, and give XP, roubles and items.",
+        "- SETTLE AND CLOSE writes it all onto the characters: health, bleeding, ammunition and medicine used, rewards.",
+        "- A settled session can be read but not played.",
+        "Online, the results go to each player's save on the server and arrive with their next sync. Their characters are free again."
+      ]
+    },
+    {
+      "id": "settings",
+      "screen": "settings",
+      "headings": [
+        "SETTINGS"
+      ],
+      "title": "Settings",
+      "lines": [
+        "- OPEN FOLDER: where your saves are. Copy the whole folder to back them up. Media for sessions goes in its media folder.",
+        "- FULL SCREEN, WINDOW: how the game is shown.",
+        "- QUIT GAME: closes the game. Everything is already saved."
+      ]
+    },
+    {
+      "id": "cloud",
+      "screen": "settings",
+      "headings": [
+        "CLOUD SAVE"
+      ],
+      "title": "Settings: cloud save",
+      "lines": [
+        "Needed for online sessions, and handy for playing on two PCs. Solo play does not need it.",
+        "- First time: type a name and a password of your own, the invite code you were given, and press CREATE ACCOUNT. Use a password you use nowhere else.",
+        "- After that: name and password, SIGN IN. The invite code is needed only once.",
+        "- It syncs every 2 minutes while the game runs. SYNC NOW does it at once.",
+        "- If both sides changed you are asked which to keep. Choose carefully: the other one is replaced."
+      ]
+    }
+  ]
+}

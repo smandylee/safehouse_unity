@@ -68,10 +68,10 @@ namespace Safehouse.Core
                 $"enemy {AreaConditions.AlertNames[conditions.Alert + 1]} —",
             };
 
-            var ours = Team(party, "Party", stealth, -lightMinus, groundBonus, sheets, rules, random, lines);
+            var ours = Team(ref session, party, "Party", stealth, -lightMinus, groundBonus, sheets, rules, random, lines);
             var alertAll = conditions.Alert < 0 ? -20 : 0;
             var alertSense = conditions.Alert > 0 ? 20 : 0;
-            var theirs = Team(enemy, "Enemy", stealth, -lightMinus + alertAll + alertSense, groundBonus + alertAll, sheets, rules,
+            var theirs = Team(ref session, enemy, "Enemy", stealth, -lightMinus + alertAll + alertSense, groundBonus + alertAll, sheets, rules,
                 random, lines);
 
             var partySees = ours.Sense >= theirs.Stealth ? DetectionBand(ours.Sense - theirs.Stealth, conditions.Ground) : -1;
@@ -96,7 +96,7 @@ namespace Safehouse.Core
 
         private static string Distance(int band) => $"{GmRules.BandName(Bands[band]).ToLowerInvariant()} ({BandMetres[band]} m)";
 
-        private static (int Sense, int Stealth) Team(IReadOnlyList<SessionToken> members, string side, string stealth,
+        private static (int Sense, int Stealth) Team(ref GmSession session, IReadOnlyList<SessionToken> members, string side, string stealth,
             int senseMod, int stealthMod, Func<SessionToken, GundogSheet> sheets, GundogFightNumbers rules,
             PythonRandom random, List<string> lines)
         {
@@ -106,8 +106,13 @@ namespace Safehouse.Core
                 var sheet = sheets(member);
                 var (senseRate, senseLevel) = Rate(member, sheet, "detect", rules);
                 var (hideRate, hideLevel) = Rate(member, sheet, stealth, rules);
-                var seeing = DualRoll.Roll(senseRate + senseMod - member.ConditionMinus, senseLevel, random);
-                var hiding = DualRoll.Roll(hideRate + stealthMod - member.ConditionMinus, hideLevel, random);
+                DualRoll seeing, hiding;
+                (session, seeing) = GmArts.Roll(session, member.TokenId, "detect", senseRate + senseMod - member.ConditionMinus,
+                    senseLevel, random, lines);
+                session = GmArts.Done(session, member.TokenId, "detect");
+                (session, hiding) = GmArts.Roll(session, member.TokenId, stealth, hideRate + stealthMod - member.ConditionMinus,
+                    hideLevel, random, lines);
+                session = GmArts.Done(session, member.TokenId, stealth);
                 sense += seeing.Success ? seeing.Achievement : 0;
                 hide += hiding.Success ? hiding.Achievement : 0;
                 lines.Add($"  {member.Name}: Detection {(seeing.Success ? seeing.Achievement.ToString() : "fail")}, " +

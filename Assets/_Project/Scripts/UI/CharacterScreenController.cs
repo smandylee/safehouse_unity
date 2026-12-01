@@ -72,6 +72,7 @@ namespace Safehouse.UI
         {
             _root = GetComponent<UIDocument>().rootVisualElement;
             Chrome.Backdrop.Apply(_root);
+            HelpOverlay.Attach(_root, "character");
             _scroll = _root.Q<ScrollView>("character-scroll");
             _message = _root.Q<Label>("character-error");
             _dossier = _root.Q<VisualElement>("dossier");
@@ -653,6 +654,7 @@ namespace Safehouse.UI
                 return;
             }
 
+            Section("SKILLS");
             _scroll.Add(Note("Skill = class modifiers + base (from abilities) + 10 per level. " +
                 "Specialty skills (*) of a class you don't have are −50%."));
             var grid = Grid();
@@ -715,6 +717,7 @@ namespace Safehouse.UI
 
         private void RenderArts()
         {
+            Section("ARTS");
             var sheet = SafeSheet() ?? GundogSheet.Blank;
             var slots = sheet.ArtSlots();
             var limit = Gundog.CreationArts + _extraArts;

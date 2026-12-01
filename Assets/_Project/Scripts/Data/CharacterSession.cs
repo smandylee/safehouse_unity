@@ -59,7 +59,9 @@ namespace Safehouse.Data
                     : accountRepository.CreateDefault();
 
                 var now = clock();
-                account = TickFuel(account, now, accountRepository);
+                // Fuel burns only while the game is open (see Tick), so the clock starts again here.
+                account = account.With(lastFuelTick: now);
+                accountRepository.Save(account);
 
                 var repository = new ProfileRepository(folder, catalog);
                 var (profiles, problems) = repository.List(notices);
@@ -91,7 +93,9 @@ namespace Safehouse.Data
                     }
                 }
 
-                return new CharacterSession(repository, accountRepository, account, chosen, folderLock);
+                var session = new CharacterSession(repository, accountRepository, account, chosen, folderLock);
+                session.Tick(now);
+                return session;
             }
             catch
             {
@@ -100,23 +104,69 @@ namespace Safehouse.Data
             }
         }
 
-        private static Account TickFuel(Account account, double now, AccountRepository accountRepository)
+        /// <summary>The longest stretch one tick burns fuel for: a computer that slept was not playing.</summary>
+        private const double MaxFuelSeconds = 300.0;
+
+        /// <summary>
+        /// Moves the hideout on to <paramref name="now"/>: the generator burns fuel, and every character at home rests
+        /// for the time since they last did (the game being closed included). True when a character changed.
+        /// </summary>
+        public bool Tick(double now)
         {
             var definition = HideoutLoader.Load();
-            var elapsedHours = account.LastFuelTick == 0.0
-                ? 0.0
-                : (now - account.LastFuelTick) / 3600.0;
-            var ticked = HideoutRules.TickFuel(definition, account.Hideout, account.Population, elapsedHours);
-            var updated = account.With(
-                hideout: ticked,
-                lastFuelTick: now);
-
-            if (updated.Hideout.Fuel != account.Hideout.Fuel || updated.LastFuelTick != account.LastFuelTick)
+            var perks = new HideoutPerks(definition, Account);
+            var rested = Account.Rested.ToDictionary(pair => pair.Key, pair => pair.Value);
+            var changed = false;
+            foreach (var profile in Characters())
             {
-                accountRepository?.Save(updated);
+                var home = HideoutPerks.IsHome(profile) && !OnATrip(profile);
+                if (!home || !rested.TryGetValue(profile.ProfileId, out var since) || since > now)
+                {
+                    rested[profile.ProfileId] = now;
+                    continue;
+                }
+
+                var result = perks.Rest(profile, (now - since) / 3600.0);
+                rested[profile.ProfileId] = Math.Min(now, since + result.Used * 3600.0);
+                if (result.Profile == profile)
+                {
+                    continue;
+                }
+
+                changed = true;
+                if (profile.ProfileId == Profile.ProfileId)
+                {
+                    Commit(result.Profile);
+                }
+                else
+                {
+                    Repository.Save(result.Profile);
+                }
             }
 
-            return updated;
+            var seconds = Account.LastFuelTick == 0.0 ? 0.0 : Math.Min(MaxFuelSeconds, now - Account.LastFuelTick);
+            Commit(Account.With(
+                hideout: HideoutRules.TickFuel(definition, Account.Hideout, Account.Population, seconds / 3600.0),
+                lastFuelTick: now, rested: rested));
+            return changed;
+        }
+
+        /// <summary>A member who went down is still out there until the trip is over.</summary>
+        public bool OnATrip(Profile profile)
+        {
+            if (Repository == null || profile.Status != CharacterSheet.Downed)
+            {
+                return false;
+            }
+
+            try
+            {
+                return new ExpeditionRepository(AccountRepository.DataFolder).FindFor(profile.ProfileId) != null;
+            }
+            catch (StorageException)
+            {
+                return true;
+            }
         }
 
         /// <summary>A session that never touches the disk, for when the real one cannot be opened.</summary>

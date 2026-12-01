@@ -124,8 +124,9 @@ namespace Safehouse.Core
             IReadOnlyDictionary<string, int> maxBodyParts, IReadOnlyDictionary<string, string[]> conditions,
             WeaponStats weapon, AmmoStats ammo, IReadOnlyDictionary<string, int> armorClasses, int healPool,
             bool stopsLightBleed, bool stopsHeavyBleed, bool treatsFracture, GundogSheet sheet = null,
-            int carryPenalty = 0, IEnumerable<string> artsUsed = null)
+            int carryPenalty = 0, IEnumerable<string> artsUsed = null, FighterSupplies supplies = null)
         {
+            Supplies = supplies;
             CarryPenalty = Math.Max(0, carryPenalty);
             ArtsUsed = new HashSet<string>(artsUsed ?? Enumerable.Empty<string>());
             CharacterId = characterId;
@@ -139,7 +140,7 @@ namespace Safehouse.Core
             }
 
             Weapon = weapon;
-            Ammo = ammo;
+            _ammo = ammo;
             ArmorClasses = new Dictionary<string, int>(armorClasses);
             HealPool = healPool;
             StopsLightBleed = stopsLightBleed;
@@ -154,7 +155,13 @@ namespace Safehouse.Core
         public Dictionary<string, int> MaxBodyParts { get; }
         public Dictionary<string, string[]> Conditions { get; }
         public WeaponStats Weapon { get; }
-        public AmmoStats Ammo { get; }
+        private readonly AmmoStats _ammo;
+
+        /// <summary>Null when there is none, or none left.</summary>
+        public AmmoStats Ammo => Supplies != null && Supplies.Left <= 0 ? null : _ammo;
+
+        /// <summary>Rounds and treatments left on this trip, or null for a fighter who never runs out.</summary>
+        public FighterSupplies Supplies { get; }
         public Dictionary<string, int> ArmorClasses { get; }
         public int HealPool { get; }
         public bool StopsLightBleed { get; }
@@ -176,12 +183,22 @@ namespace Safehouse.Core
         public bool Fractured => Conditions.Values.Any(list => list.Contains("fracture"));
 
         public Fighter Copy() => new Fighter(CharacterId, Name, BodyParts, MaxBodyParts, Conditions,
-            Weapon, Ammo, ArmorClasses, HealPool, StopsLightBleed, StopsHeavyBleed, TreatsFracture, Sheet, CarryPenalty,
-            ArtsUsed);
+            Weapon, _ammo, ArmorClasses, HealPool, StopsLightBleed, StopsHeavyBleed, TreatsFracture, Sheet, CarryPenalty,
+            ArtsUsed, Supplies);
 
         public Fighter WithArtsUsed(IEnumerable<string> used) => new Fighter(CharacterId, Name, BodyParts, MaxBodyParts,
-            Conditions, Weapon, Ammo, ArmorClasses, HealPool, StopsLightBleed, StopsHeavyBleed, TreatsFracture, Sheet,
-            CarryPenalty, ArtsUsed.Concat(used ?? Enumerable.Empty<string>()));
+            Conditions, Weapon, _ammo, ArmorClasses, HealPool, StopsLightBleed, StopsHeavyBleed, TreatsFracture, Sheet,
+            CarryPenalty, ArtsUsed.Concat(used ?? Enumerable.Empty<string>()), Supplies);
+
+        public Fighter WithSupplies(FighterSupplies supplies) => new Fighter(CharacterId, Name, BodyParts, MaxBodyParts,
+            Conditions, Weapon, _ammo, ArmorClasses, HealPool, StopsLightBleed, StopsHeavyBleed, TreatsFracture, Sheet,
+            CarryPenalty, ArtsUsed, supplies);
+
+        /// <summary>The same fighter with other wounds and what is left of the meds.</summary>
+        public Fighter WithBody(IReadOnlyDictionary<string, int> bodyParts,
+            IReadOnlyDictionary<string, string[]> conditions, int healPool) => new Fighter(CharacterId, Name, bodyParts,
+            MaxBodyParts, conditions, Weapon, _ammo, ArmorClasses, healPool, StopsLightBleed, StopsHeavyBleed,
+            TreatsFracture, Sheet, CarryPenalty, ArtsUsed, Supplies);
     }
 
     public sealed class EncounterResult
@@ -523,7 +540,11 @@ namespace Safehouse.Core
 
             var treated = Treat(wounded);
             wounded = treated.Fighter;
-            var after = party.Select(fighter => fighter.CharacterId == target.CharacterId ? wounded : fighter).ToList();
+            // a fight by the Python rules has no rounds: every five seconds is one attack action's worth
+            var bursts = Math.Max(1, (int)Math.Ceiling(seconds / 5.0));
+            var after = party.Select(fighter => fighter.CharacterId == target.CharacterId ? wounded : fighter)
+                .Select((fighter, index) => fighter.Supplies == null || fighter.Weapon == null || !party[index].Standing ? fighter
+                    : fighter.WithSupplies(fighter.Supplies.Fire(fighter.Supplies.PerAction * bursts))).ToList();
             var newConditions = gained.Count > 0
                 ? new Dictionary<string, string[]> { [target.Name] = gained.Select(condition => $"{part}:{condition}").ToArray() }
                 : new Dictionary<string, string[]>();
@@ -555,25 +576,25 @@ namespace Safehouse.Core
 
             var conditions = new Dictionary<string, string[]>();
             var treated = new List<string>();
+            var left = fighter.Supplies?.TreatmentsLeft ?? int.MaxValue;
             foreach (var pair in fighter.Conditions)
             {
-                var remaining = pair.Value.Where(condition => !cures.Contains(condition)).ToArray();
-                treated.AddRange(pair.Value.Where(cures.Contains).Select(condition => $"{pair.Key}:{condition}"));
+                var cured = pair.Value.Where(cures.Contains).Take(left - treated.Count).ToArray();
+                var remaining = pair.Value.Where(condition => !cured.Contains(condition)).ToArray();
+                treated.AddRange(cured.Select(condition => $"{pair.Key}:{condition}"));
                 if (remaining.Length > 0)
                 {
                     conditions[pair.Key] = remaining;
                 }
             }
 
-            return (WithParts(fighter, fighter.BodyParts, conditions, fighter.HealPool), treated.ToArray());
+            var after = WithParts(fighter, fighter.BodyParts, conditions, fighter.HealPool);
+            return (after.Supplies == null ? after : after.WithSupplies(after.Supplies.Treat(treated.Count)), treated.ToArray());
         }
 
         internal static Fighter WithParts(Fighter fighter, IReadOnlyDictionary<string, int> bodyParts,
             IReadOnlyDictionary<string, string[]> conditions, int healPool) =>
-            new Fighter(fighter.CharacterId, fighter.Name, bodyParts, fighter.MaxBodyParts, conditions,
-                fighter.Weapon, fighter.Ammo, fighter.ArmorClasses, healPool,
-                fighter.StopsLightBleed, fighter.StopsHeavyBleed, fighter.TreatsFracture, fighter.Sheet,
-                fighter.CarryPenalty, fighter.ArtsUsed);
+            fighter.WithBody(bodyParts, conditions, healPool);
 
         private static Dictionary<string, string[]> CopyConditions(Dictionary<string, string[]> conditions)
         {

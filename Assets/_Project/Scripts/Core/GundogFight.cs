@@ -101,6 +101,14 @@ namespace Safehouse.Core
             return new DualRoll(percent, success, critical, fumble, achievement);
         }
 
+        /// <summary>The same roll with another achievement; a critical if that reaches 20 and it may become one.</summary>
+        public DualRoll Plus(int amount, bool criticalAt20) => !Success ? this
+            : new DualRoll(Percent, true, Critical || (criticalAt20 && Achievement + amount >= CriticalAchievement), false,
+                Math.Max(0, Achievement + amount));
+
+        /// <summary>The same roll as a plain failure.</summary>
+        public DualRoll Failed() => new DualRoll(Percent, false, false, false, 0);
+
         /// <summary>2D9: two ten-sided dice read 0-9 and summed.</summary>
         public static int TwoD9(PythonRandom random) => random.RandInt(0, 9) + random.RandInt(0, 9);
     }
@@ -468,6 +476,12 @@ namespace Safehouse.Core
 
                     Attack(fight, actor, target, band);
 
+                    if (actor.Supplies != null && actor.Weapon != null && actor.Supplies.Left <= 0)
+                    {
+                        actor.Weapon = null; // the last round is gone: bare hands from here
+                        actor.Loaded = 0;
+                    }
+
                     // 《건 액션》 / 《알카난》: one more shot or strike, apart from the action.
                     if (actor.IsParty && !target.Out && fight.Pressing
                         && (actor.Weapon != null ? fight.Use(actor, "assault-1") : band == 0 && fight.Use(actor, "grappler-1")))
@@ -710,12 +724,33 @@ namespace Safehouse.Core
             var rules = fight.Rules;
             var random = fight.Random;
             var mode = rules.FireModes[actor.Weapon.Mode];
+            var shots = mode.Shots.ToList();
+            var perShot = 1;
+            if (actor.Supplies != null)
+            {
+                if (actor.Loaded <= 0)
+                {
+                    actor.Loaded = Math.Min(actor.Supplies.Capacity, actor.Supplies.Left); // reloading is the action
+                    return;
+                }
+
+                perShot = Math.Max(1, actor.Supplies.PerAction / shots.Count);
+                shots = shots.Take((actor.Loaded + perShot - 1) / perShot).ToList();
+            }
+
             var hits = 0;
             var crits = 0;
             var penetrated = false;
             var penetration = actor.Cartridge.Penetration + actor.Level;
-            foreach (var shot in mode.Shots)
+            foreach (var shot in shots)
             {
+                if (actor.Supplies != null)
+                {
+                    var spent = Math.Min(perShot, actor.Loaded);
+                    actor.Loaded -= spent;
+                    actor.Supplies = actor.Supplies.Fire(spent);
+                }
+
                 var rate = actor.Rate + range.Value + shot - actor.EffectiveMinus + actor.RoundBonus - target.IncomingMinus;
                 var check = Adjust(fight, actor, target, Check.Of(DualRoll.Roll(rate, actor.Level, random)), rate,
                     actor.Level, penetration, shooting: true);
@@ -1004,6 +1039,11 @@ namespace Safehouse.Core
                 var healPool = Math.Max(0, fighter.HealPool - body.PoolUsed);
                 var treated = CombatRules.Treat(CombatRules.WithParts(fighter, parts, conditions, healPool));
                 var after = treated.Fighter.WithArtsUsed(body.Used);
+                if (body.Supplies != null)
+                {
+                    after = after.WithSupplies(body.Supplies.Treat(treated.Treated.Length));
+                }
+
                 updated[fighter.CharacterId] = after;
 
                 healed.TryGetValue(body, out var back);
@@ -1277,6 +1317,11 @@ namespace Safehouse.Core
             public bool Dropped;
             public bool LethalPassed;
             public int PoolUsed;
+
+            /// <summary>Rounds in the weapon; only counted for a fighter with <see cref="Fighter.Supplies"/>.</summary>
+            public int Loaded;
+
+            public FighterSupplies Supplies;
             public int RoundBonus;
             public int IncomingMinus;
             public bool IgnoreConditions;
@@ -1327,6 +1372,9 @@ namespace Safehouse.Core
                         : rules.WeaponClasses[rules.ScavWeapon.WeaponClass];
                     body.Cartridge = rules.Cartridge(fighter.Ammo.Caliber);
                 }
+
+                body.Supplies = fighter.Supplies;
+                body.Loaded = fighter.Supplies == null ? 0 : Math.Min(fighter.Supplies.Capacity, fighter.Supplies.Left);
 
                 var sheet = fighter.Sheet;
                 if (sheet != null && sheet.HasClass)

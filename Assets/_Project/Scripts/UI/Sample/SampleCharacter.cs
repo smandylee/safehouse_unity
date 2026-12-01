@@ -1,3 +1,4 @@
+#if UNITY_EDITOR // test data: never part of a build
 using System.Collections.Generic;
 using Safehouse.Core;
 
@@ -25,3 +26,4 @@ namespace Safehouse.UI.Sample
                 loadout: SampleLoadout.BuildEquipped(catalog));
     }
 }
+#endif

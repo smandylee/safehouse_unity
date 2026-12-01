@@ -128,6 +128,11 @@ namespace Safehouse.Data
             _catalog = catalog;
         }
 
+        /// <summary>What the hideout does for a trip; null for nothing.</summary>
+        public Func<HideoutPerks> Perks { get; set; }
+
+        public double TimeRate => Perks?.Invoke().TripTimeRate ?? 1.0;
+
         public Expedition FindFor(string profileId) => _expeditions.FindFor(profileId);
 
         public Expedition Launch(string mapId, bool night, IReadOnlyList<Profile> party, double now, string mode)
@@ -176,7 +181,7 @@ namespace Safehouse.Data
 
         public Expedition Advance(Expedition expedition, double now)
         {
-            if (!ExpeditionRules.Due(expedition, now))
+            if (!ExpeditionRules.Due(expedition, now, TimeRate))
             {
                 return expedition;
             }
@@ -302,7 +307,8 @@ namespace Safehouse.Data
 
         private Dictionary<string, Fighter> Fighters(Dictionary<string, Profile> party, Expedition expedition) =>
             party.ToDictionary(pair => pair.Key, pair => ExpeditionRules.BuildFighter(pair.Value, _gear, _combat, _catalog,
-                expedition.ArtsUsed.TryGetValue(pair.Key, out var used) ? used : null));
+                expedition.ArtsUsed.TryGetValue(pair.Key, out var used) ? used : null,
+                expedition.Spent == null ? null : expedition.SpentBy(pair.Key)));
 
         private Dictionary<string, int> Limits(Dictionary<string, Profile> party) =>
             party.ToDictionary(pair => pair.Key, pair => ExpeditionRules.CarryLimit(pair.Value, _gear));
@@ -348,8 +354,71 @@ namespace Safehouse.Data
             return (changed, leftover);
         }
 
+        /// <summary>Hideout security brings home some of what members who went down were carrying.</summary>
+        private Expedition Retrieve(Expedition expedition, Dictionary<string, Profile> profiles)
+        {
+            var percent = Perks?.Invoke().RetrievePercent ?? 0;
+            if (percent <= 0 || expedition.Loot.Count == 0)
+            {
+                return expedition;
+            }
+
+            var random = new Random(expedition.ExpeditionId.Aggregate(17, (seed, letter) => unchecked(seed * 31 + letter)));
+            var loot = expedition.Loot.ToDictionary(pair => pair.Key, pair => pair.Value.ToList());
+            foreach (var profileId in loot.Keys.ToList())
+            {
+                var profile = profiles.TryGetValue(profileId, out var changed) ? changed : _profiles.Load(profileId);
+                if (profile.Status != CharacterSheet.Downed)
+                {
+                    continue;
+                }
+
+                var saved = loot[profileId].Where(item => random.Next(100) < percent).ToList();
+                var delivery = Deliver(new Dictionary<string, List<string>> { [profileId] = saved },
+                    new Dictionary<string, Profile> { [profileId] = profile });
+                if (delivery.Profiles.TryGetValue(profileId, out var richer))
+                {
+                    profiles[profileId] = richer;
+                }
+
+                foreach (var item in saved)
+                {
+                    loot[profileId].Remove(item);
+                }
+
+                if (delivery.Leftover.TryGetValue(profileId, out var unfit))
+                {
+                    loot[profileId].AddRange(unfit);
+                }
+
+                if (loot[profileId].Count == 0)
+                {
+                    loot.Remove(profileId);
+                }
+            }
+
+            return expedition.With(loot: loot);
+        }
+
         private void Commit(Expedition expedition, Dictionary<string, Profile> profiles, Account account)
         {
+            if (expedition.Status == ExpeditionStatus.Completed)
+            {
+                expedition = Retrieve(expedition, profiles);
+            }
+
+            if (expedition.Status == ExpeditionStatus.Completed && expedition.Spent != null && expedition.Spent.Count > 0)
+            {
+                // the trip is over: what was used up on it is gone, whoever came home and whoever did not
+                foreach (var pair in expedition.Spent)
+                {
+                    var profile = profiles.TryGetValue(pair.Key, out var changed) ? changed : _profiles.Load(pair.Key);
+                    profiles[pair.Key] = Supplies.Consume(profile, _gear, pair.Value);
+                }
+
+                expedition = expedition.With(spent: new Dictionary<string, SupplyUse>());
+            }
+
             var snapshots = new List<(string Path, byte[] Bytes)>();
             snapshots.Add(( _expeditions.PathFor(expedition.ExpeditionId), ReadIfExists(_expeditions.PathFor(expedition.ExpeditionId)) ));
             foreach (var profileId in profiles.Keys)

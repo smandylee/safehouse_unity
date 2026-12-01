@@ -47,7 +47,7 @@ namespace Safehouse.Core
 
     public sealed class Expedition
     {
-        public const int SchemaVersion = 6;
+        public const int SchemaVersion = 7;
         public const int MaxParty = 3;
         public const int MaxLogEntries = 200;
         public const int MaxLootPerCharacter = 2000;
@@ -57,8 +57,10 @@ namespace Safehouse.Core
             IReadOnlyDictionary<string, IReadOnlyList<string>> loot, IReadOnlyList<string> discarded,
             IReadOnlyList<string> log, RngState rngState, string mode, Route route, string locationId = null,
             int nodesVisited = 0, IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> kills = null,
-            IReadOnlyDictionary<string, IReadOnlyList<string>> artsUsed = null)
+            IReadOnlyDictionary<string, IReadOnlyList<string>> artsUsed = null,
+            IReadOnlyDictionary<string, SupplyUse> spent = null)
         {
+            Spent = spent;
             ExpeditionId = Validate.Identifier(expeditionId, "expedition_id", instance: true);
             MapId = Validate.Identifier(mapId, "map_id");
             Night = night;
@@ -188,12 +190,22 @@ namespace Safehouse.Core
         /// </summary>
         public IReadOnlyDictionary<string, IReadOnlyList<string>> ArtsUsed { get; }
 
+        /// <summary>
+        /// What each member has used up (schema 7), taken from them when the trip ends. Null on a trip begun before
+        /// supplies ran out: it keeps the old, endless ones.
+        /// </summary>
+        public IReadOnlyDictionary<string, SupplyUse> Spent { get; }
+
+        public SupplyUse SpentBy(string profileId) =>
+            Spent != null && Spent.TryGetValue(profileId, out var used) ? used : new SupplyUse(0, 0, 0);
+
         public Expedition With(string zoneId = null, long? zoneStartedAt = null, string status = null,
             string outcome = null, bool keepOutcome = true, Route route = null, bool keepRoute = true,
             Dictionary<string, List<string>> loot = null, List<string> discarded = null, List<string> log = null,
             RngState rngState = null, string locationId = null, bool keepLocation = true, int? nodesVisited = null,
             IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> kills = null,
-            IReadOnlyDictionary<string, IReadOnlyList<string>> artsUsed = null)
+            IReadOnlyDictionary<string, IReadOnlyList<string>> artsUsed = null,
+            IReadOnlyDictionary<string, SupplyUse> spent = null)
         {
             IReadOnlyDictionary<string, IReadOnlyList<string>> lootValue = loot == null
                 ? Loot.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value.ToList())
@@ -204,7 +216,7 @@ namespace Safehouse.Core
                 lootValue, discarded ?? Discarded, log ?? Log, rngState ?? RngState, Mode,
                 keepRoute ? (route ?? Route) : route,
                 keepLocation ? (locationId ?? LocationId) : locationId,
-                nodesVisited ?? NodesVisited, kills ?? Kills, artsUsed ?? ArtsUsed);
+                nodesVisited ?? NodesVisited, kills ?? Kills, artsUsed ?? ArtsUsed, spent ?? Spent);
         }
     }
 
@@ -253,13 +265,13 @@ namespace Safehouse.Core
             return new Expedition(Guid.NewGuid().ToString("N"), mapId, night, party, started, zoneId ?? MapZones.Ids[0],
                 started, ExpeditionStatus.Active, null, new Dictionary<string, IReadOnlyList<string>>(), new string[0],
                 new string[0], new RngState(state.Version, state.Words, state.Index, state.GaussNext), mode, route,
-                locationId, mode == ExpeditionModes.Direct ? 1 : 0);
+                locationId, mode == ExpeditionModes.Direct ? 1 : 0, spent: new Dictionary<string, SupplyUse>());
         }
 
-        public static bool Due(Expedition expedition, double now) =>
+        public static bool Due(Expedition expedition, double now, double timeRate = 1.0) =>
             expedition.Mode == ExpeditionModes.Simulation
             && expedition.Status == ExpeditionStatus.Active
-            && Timestamp(now) >= expedition.ZoneStartedAt + ZoneSeconds(expedition.ZoneId, expedition.Night);
+            && Timestamp(now) >= expedition.ZoneStartedAt + (long)Math.Ceiling(ZoneSeconds(expedition.ZoneId, expedition.Night) * timeRate - 1e-6);
 
         /// <summary>
         /// Whether there is somewhere further to go: not at <see cref="MaxNodesPerExpedition"/> yet (direct play
@@ -288,7 +300,8 @@ namespace Safehouse.Core
         /// (<see cref="GundogFight"/>); without it, or with only blank sheets, they fight by the Python rules.
         /// </summary>
         public static Fighter BuildFighter(Profile profile, GearData gear, CombatNumbers numbers = null,
-            IReadOnlyDictionary<string, ItemDefinition> catalog = null, IEnumerable<string> artsUsed = null)
+            IReadOnlyDictionary<string, ItemDefinition> catalog = null, IEnumerable<string> artsUsed = null,
+            SupplyUse used = null)
         {
             var worn = profile.Loadout.Items.ToDictionary(item => item.Slot, item => item.ItemId);
             worn.TryGetValue(LoadoutSlots.Primary, out var weaponId);
@@ -312,12 +325,21 @@ namespace Safehouse.Core
             }
 
             var max = CharacterSheet.BodyPartMaxHealth.ToDictionary(pair => pair.Key, pair => pair.Value);
-            var healPool = med == null ? 0 : med.Heal * med.Uses;
+            // with the trip's use of supplies given, they are counted: spares add to them and what is gone is gone
+            var healPool = med == null ? 0
+                : used == null ? med.Heal * med.Uses
+                : med.Heal <= 0 ? 0 : Math.Max(0, Supplies.MedAmount(profile, med) - used.Heal);
+            if (used != null && med != null && med.Heal > 0 && healPool <= 0)
+            {
+                med = null;
+            }
+
             return new Fighter(profile.ProfileId, profile.DisplayName, profile.BodyParts, max, conditions,
                 weapon, ammo, gear.ArmorClasses(armorIds), healPool,
                 med != null && med.StopsLightBleed, med != null && med.StopsHeavyBleed, med != null && med.TreatsFracture,
                 numbers?.Rulebook != null ? profile.Gundog : null,
-                numbers?.Rulebook != null ? GundogCarry.Penalty(profile, catalog) : 0, artsUsed);
+                numbers?.Rulebook != null ? GundogCarry.Penalty(profile, catalog) : 0, artsUsed,
+                used == null ? null : Supplies.ForFighter(profile, gear, used));
         }
 
         public static int CarryLimit(Profile profile, GearData gear) =>
@@ -374,7 +396,7 @@ namespace Safehouse.Core
                 outcome: wiped ? "wiped" : null, keepOutcome: false,
                 loot: loot, discarded: discarded, log: Trim(log),
                 rngState: new RngState(state.Version, state.Words, state.Index, state.GaussNext), kills: kills,
-                artsUsed: ArtsUsed(expedition, updated));
+                artsUsed: ArtsUsed(expedition, updated), spent: Spend(expedition, fighters, updated));
             return (resolvedExpedition, updated);
         }
 
@@ -409,7 +431,7 @@ namespace Safehouse.Core
                 rngState: new RngState(state.Version, state.Words, state.Index, state.GaussNext),
                 status: wiped ? ExpeditionStatus.Completed : expedition.Status,
                 outcome: wiped ? "wiped" : expedition.Outcome,
-                nodesVisited: expedition.NodesVisited + 1, kills: kills, artsUsed: ArtsUsed(expedition, updated));
+                nodesVisited: expedition.NodesVisited + 1, kills: kills, artsUsed: ArtsUsed(expedition, updated), spent: Spend(expedition, fighters, updated));
             return (next, updated);
         }
 
@@ -490,7 +512,7 @@ namespace Safehouse.Core
             var next = expedition.With(route: expedition.Route.With(nodes: nodes), loot: loot, discarded: discarded,
                 log: Trim(log), rngState: new RngState(state.Version, state.Words, state.Index, state.GaussNext),
                 status: wiped ? ExpeditionStatus.Completed : expedition.Status,
-                outcome: wiped ? "wiped" : expedition.Outcome, kills: kills, artsUsed: ArtsUsed(expedition, updated));
+                outcome: wiped ? "wiped" : expedition.Outcome, kills: kills, artsUsed: ArtsUsed(expedition, updated), spent: Spend(expedition, fighters, updated));
             return (next, updated);
         }
 
@@ -657,6 +679,27 @@ namespace Safehouse.Core
             }
 
             return expedition.Route.Nodes[expedition.Route.CurrentNodeId];
+        }
+
+        /// <summary>The trip's use of supplies, plus what these fighters used between before and after.</summary>
+        private static Dictionary<string, SupplyUse> Spend(Expedition expedition, IReadOnlyDictionary<string, Fighter> before,
+            IReadOnlyDictionary<string, Fighter> after)
+        {
+            if (expedition.Spent == null)
+            {
+                return null;
+            }
+
+            var spent = expedition.Spent.ToDictionary(pair => pair.Key, pair => pair.Value);
+            foreach (var pair in after.Where(pair => pair.Value.Supplies != null))
+            {
+                var used = expedition.SpentBy(pair.Key);
+                spent[pair.Key] = new SupplyUse(used.Rounds + pair.Value.Supplies.Fired,
+                    used.Heal + Math.Max(0, before[pair.Key].HealPool - pair.Value.HealPool),
+                    used.Treated + pair.Value.Supplies.Treated);
+            }
+
+            return spent;
         }
 
         /// <summary>The trip's spent arts plus whatever the fighters played since.</summary>

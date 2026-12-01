@@ -71,6 +71,7 @@ namespace Safehouse.UI
 
             _root = GetComponent<UIDocument>().rootVisualElement;
             Chrome.Backdrop.Apply(_root);
+            HelpOverlay.Attach(_root, "quests");
             _root.style.alignItems = Align.Center;
             _root.style.justifyContent = Justify.Center;
 

@@ -39,6 +39,34 @@ namespace Safehouse.UI
         private Account Account => Session?.Account;
         private double Now => Clock();
 
+        private const float TickSeconds = 60f;
+        private float _nextTick = TickSeconds;
+        private VisualElement _care;
+
+        private void Update()
+        {
+            if (Session == null || Time.unscaledTime < _nextTick)
+            {
+                return;
+            }
+
+            _nextTick = Time.unscaledTime + TickSeconds;
+            try
+            {
+                Session.Tick(Now);
+            }
+            catch (StorageException error)
+            {
+                SetStatus(error.Message, error: true);
+                return;
+            }
+
+            if (_root.style.display == DisplayStyle.Flex)
+            {
+                Refresh();
+            }
+        }
+
         private void OnEnable()
         {
             _definition = HideoutLoader.Load();
@@ -47,6 +75,7 @@ namespace Safehouse.UI
 
             _root = GetComponent<UIDocument>().rootVisualElement;
             Chrome.Backdrop.Apply(_root);
+            HelpOverlay.Attach(_root, "hideout");
             _root.style.alignItems = Align.Center;
             _root.style.justifyContent = Justify.Center;
 
@@ -60,6 +89,8 @@ namespace Safehouse.UI
             _buttonUpgradeRoom = _root.Q<Button>("button-upgrade-room");
             _labelFacilityCount = _root.Q<Label>("label-facility-count");
             _labelStatus = _root.Q<Label>("label-status");
+            _care = new VisualElement();
+            _labelStatus.parent.Insert(4, _care);
 
             _root.Q<Button>("navtab-character").clicked += () => ScreenNavigator.Go("character");
             _root.Q<Button>("navtab-gear").clicked += () => ScreenNavigator.Go("gear");
@@ -105,11 +136,13 @@ namespace Safehouse.UI
             {
                 _labelStatus.text = "Open a character on the GEAR screen first.";
                 _facilityList.Clear();
+                _care.Clear();
                 return;
             }
 
             _labelStatus.text = "";
             RefreshGeneratorSummary(account.Hideout);
+            BuildCare(profile, account);
             RefreshRoomSummary(profile.Room);
             BuildFacilityCards(account.Hideout, profile);
         }
@@ -120,6 +153,103 @@ namespace Safehouse.UI
             var perPerson = HideoutRules.IntEffect(_definition, hideout, "generator", "fuel_per_character");
             var running = Account != null && HideoutRules.IsGeneratorRunning(_definition, hideout, Account.Population);
             _labelGeneratorSummary.text = $"LEVEL {generatorLevel} · {perPerson}/person/h · FUEL {Math.Floor(hideout.Fuel)} · {(running ? "RUNNING" : "OFF")}";
+        }
+
+        /// <summary>Refuelling, and the open character's rest and treatment.</summary>
+        private void BuildCare(Profile profile, Account account)
+        {
+            _care.Clear();
+            var perks = new HideoutPerks(_definition, account);
+            var away = ProfileRules.StashEditError(profile);
+
+            var fuel = Card("FUEL", $"{Math.Floor(account.Hideout.Fuel)} left · burns while the game is open");
+            var tank = HideoutPerks.FuelItems.FirstOrDefault(item => profile.Stash.Stash.Any(held => held.ItemId == item.Key));
+            fuel.Add(CareButton("button-pour-fuel", tank.Key == null ? "NO TANK IN STASH" : $"POUR {_catalog[tank.Key].Name.ToUpperInvariant()} (+{tank.Value})",
+                tank.Key != null && away == null, () => Apply(() =>
+                {
+                    var poured = HideoutPerks.PourFuel(Profile, Account, _catalog);
+                    return CommitAll(poured.Profile, poured.Account) ? $"Poured {_catalog[poured.ItemId].Name}." : null;
+                })));
+            const int price = HideoutPerks.FuelPurchase * HideoutPerks.FuelUnitPrice;
+            fuel.Add(CareButton("button-buy-fuel", $"BUY {HideoutPerks.FuelPurchase} FUEL · {TradingRules.Roubles(price)}",
+                away == null && profile.Money >= price, () => Apply(() =>
+                {
+                    var bought = HideoutPerks.BuyFuel(Profile, Account);
+                    return CommitAll(bought.Profile, bought.Account) ? $"Bought {HideoutPerks.FuelPurchase} fuel." : null;
+                })));
+            _care.Add(fuel);
+
+            var health = profile.BodyParts.Values.Sum();
+            var full = CharacterSheet.BodyPartMaxHealth.Sum(pair => pair.Value);
+            var missing = full - health;
+            var trip = Session.OnATrip(profile);
+            var hurt = HideoutPerks.IsHurt(profile);
+            var state = !HideoutPerks.IsHome(profile) ? away
+                : trip ? "Still out with the party."
+                : !hurt ? "Unhurt."
+                : missing == 0 ? "Resting." : $"Resting · whole in {missing / perks.RestPerHour:0.0} h";
+            var rest = Card("REST", $"{(profile.Status == CharacterSheet.Downed ? "DOWNED · " : "")}{health}/{full} · +{perks.RestPerHour:0}/h\n{state}");
+            rest.Add(CareButton("button-treat",
+                perks.TreatmentPrice == 0 ? "TREAT: NEEDS MEDSTATION" : hurt ? $"TREAT · {TradingRules.Roubles(perks.TreatmentCost(profile))}" : "TREAT",
+                !trip && perks.TreatmentError(profile) == null, () => Apply(() =>
+                {
+                    if (Session.OnATrip(Profile))
+                    {
+                        throw new ValidationException("Still out with the party.");
+                    }
+
+                    var treated = new HideoutPerks(_definition, Account).Treat(Profile);
+                    return CommitAll(treated, Account) ? $"{treated.DisplayName} is treated." : null;
+                })));
+            _care.Add(rest);
+        }
+
+        private static VisualElement Card(string title, string text)
+        {
+            var card = new VisualElement();
+            card.AddToClassList("card");
+            card.style.marginBottom = 10;
+            card.style.paddingTop = card.style.paddingBottom = 10;
+            card.style.paddingLeft = card.style.paddingRight = 12;
+            var heading = new Label(title);
+            heading.AddToClassList("text-label");
+            card.Add(heading);
+            var body = new Label(text);
+            body.AddToClassList("text-mono");
+            body.style.fontSize = 12;
+            body.style.whiteSpace = WhiteSpace.Normal;
+            card.Add(body);
+            return card;
+        }
+
+        private static Button CareButton(string name, string text, bool enabled, Action clicked)
+        {
+            var button = new Button(clicked) { name = name, text = text };
+            button.AddToClassList("btn");
+            button.AddToClassList("btn-outline");
+            button.style.marginTop = 6;
+            button.style.fontSize = 11;
+            button.style.height = 26;
+            button.SetEnabled(enabled);
+            return button;
+        }
+
+        /// <summary>Runs a change and reports it; null means the save failed and said so itself.</summary>
+        private void Apply(Func<string> change)
+        {
+            try
+            {
+                var done = change();
+                if (done != null)
+                {
+                    Refresh();
+                    SetStatus(done);
+                }
+            }
+            catch (ValidationException error)
+            {
+                SetStatus(error.Message, error: true);
+            }
         }
 
         private void RefreshRoomSummary(PersonalRoom room)
@@ -251,7 +381,12 @@ namespace Safehouse.UI
                 var row = new VisualElement();
                 row.AddToClassList("facility-recipe-row");
 
-                var name = new Label(recipe.Name);
+                var name = new Label(recipe.LibraryLevel > 0 && HideoutRules.LevelOf(Account?.Hideout, "library") < recipe.LibraryLevel
+                    ? $"{recipe.Name} (Library L{recipe.LibraryLevel})" : recipe.Name)
+                {
+                    tooltip = string.Join(" + ", recipe.Inputs.Select(input =>
+                        $"{input.Count} {(_catalog.TryGetValue(input.ItemId, out var needed) ? needed.Name : input.ItemId)}")),
+                };
                 name.AddToClassList("facility-recipe-name");
                 row.Add(name);
 

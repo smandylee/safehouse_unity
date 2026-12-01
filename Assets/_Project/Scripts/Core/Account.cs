@@ -13,8 +13,9 @@ namespace Safehouse.Core
         public const int MaxCharacterOrder = CharacterSheet.MaxCharacters;
 
         public Account(Hideout hideout, IEnumerable<string> characterOrder, double lastFuelTick = 0.0,
-            IEnumerable<ProductionJob> productionJobs = null)
+            IEnumerable<ProductionJob> productionJobs = null, IReadOnlyDictionary<string, double> rested = null)
         {
+            Rested = (rested ?? new Dictionary<string, double>()).ToDictionary(pair => pair.Key, pair => pair.Value);
             Hideout = hideout ?? throw new ValidationException("An account needs a hideout.");
             CharacterOrder = (characterOrder ?? Enumerable.Empty<string>()).ToList();
             LastFuelTick = lastFuelTick;
@@ -44,12 +45,16 @@ namespace Safehouse.Core
         /// <summary>Running hideout production jobs. Empty when none are active.</summary>
         public IReadOnlyList<ProductionJob> ProductionJobs { get; }
 
+        /// <summary>Until when (seconds since Unix epoch) each character's rest has been counted.</summary>
+        public IReadOnlyDictionary<string, double> Rested { get; }
+
         public static Account CreateNew() => new Account(Hideout.CreateNew(), null);
 
         public Account With(Hideout hideout = null, IEnumerable<string> characterOrder = null,
-            double? lastFuelTick = null, IEnumerable<ProductionJob> productionJobs = null) =>
+            double? lastFuelTick = null, IEnumerable<ProductionJob> productionJobs = null,
+            IReadOnlyDictionary<string, double> rested = null) =>
             new Account(hideout ?? Hideout, characterOrder ?? CharacterOrder, lastFuelTick ?? LastFuelTick,
-                productionJobs ?? ProductionJobs);
+                productionJobs ?? ProductionJobs, rested ?? Rested);
 
         public int Population => CharacterOrder.Count;
     }

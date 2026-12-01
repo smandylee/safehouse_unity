@@ -85,7 +85,8 @@ namespace Safehouse.Data
                 durationHours,
                 ReadStacks(obj["inputs"], "inputs"),
                 ReadStacks(obj["outputs"], "outputs"),
-                category == RecipeCategory.Random ? Str(obj["output_table"], "output_table") : null);
+                category == RecipeCategory.Random ? Str(obj["output_table"], "output_table") : null,
+                obj["library_level"] == null ? 0 : Int(obj["library_level"], "library_level"));
         }
 
         private static RecipeCategory ReadCategory(string value)

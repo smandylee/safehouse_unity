@@ -25,8 +25,10 @@ namespace Safehouse.Core
     {
         public RecipeDefinition(string recipeId, string facilityId, int facilityLevel, string name,
             RecipeCategory category, double durationHours, IReadOnlyList<RecipeStack> inputs,
-            IReadOnlyList<RecipeStack> outputs = null, string outputTableId = null)
+            IReadOnlyList<RecipeStack> outputs = null, string outputTableId = null,
+            int libraryLevel = 0)
         {
+            LibraryLevel = Validate.Integer(libraryLevel, "library_level", 0, HideoutLimits.MaxFacilityLevel);
             RecipeId = Validate.Identifier(recipeId, "recipe_id");
             FacilityId = Validate.Identifier(facilityId, "facility_id");
             FacilityLevel = Validate.Integer(facilityLevel, "facility_level", 1, HideoutLimits.MaxFacilityLevel);
@@ -52,6 +54,9 @@ namespace Safehouse.Core
         public IReadOnlyList<RecipeStack> Inputs { get; }
         public IReadOnlyList<RecipeStack> Outputs { get; }
         public string OutputTableId { get; }
+
+        /// <summary>The library level that teaches this recipe; 0 when anyone knows it.</summary>
+        public int LibraryLevel { get; }
 
         public bool IsRepeating => Category == RecipeCategory.Repeating;
     }

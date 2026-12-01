@@ -93,6 +93,7 @@ namespace Safehouse.Data
                 },
                 ["gundog"] = GundogJson(profile.Gundog),
                 ["quests"] = QuestsJson(profile.Quests),
+                ["opened"] = new JObject(profile.Opened.Select(pair => new JProperty(pair.Key, pair.Value))),
             };
         }
 
@@ -113,7 +114,7 @@ namespace Safehouse.Data
         }));
 
         /// <summary>
-        /// Reads a current-schema (13) profile. Older documents go through <see cref="ProfileMigrations.Upgrade"/>
+        /// Reads a current-schema (14) profile. Older documents go through <see cref="ProfileMigrations.Upgrade"/>
         /// first; anything else - including a newer schema - is refused rather than guessed at.
         /// </summary>
         public static Profile FromJson(JToken document)
@@ -146,7 +147,8 @@ namespace Safehouse.Data
                 Obj(root["abilities"], "abilities").Properties().ToDictionary(p => p.Name, p => Int(p.Value, p.Name)),
                 ReadRoom(root["personal_room"]),
                 ReadGundog(root["gundog"]),
-                ReadQuests(root["quests"]));
+                ReadQuests(root["quests"]),
+                Obj(root["opened"], "opened").Properties().ToDictionary(p => p.Name, p => Int(p.Value, p.Name)));
         }
 
         private static JObject GundogJson(GundogSheet sheet) => new JObject

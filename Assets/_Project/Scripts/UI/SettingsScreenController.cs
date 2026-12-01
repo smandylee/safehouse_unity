@@ -24,7 +24,7 @@ namespace Safehouse.UI
         private Label _labelStatus;
 
         private VisualElement _cloud;
-        private string _server = "localhost:5080";
+        private string _server = "skysafehouse.duckdns.org";
         private string _name = "";
         private string _password = "";
         private string _invite = "";
@@ -40,6 +40,7 @@ namespace Safehouse.UI
         {
             _root = GetComponent<UIDocument>().rootVisualElement;
             Chrome.Backdrop.Apply(_root);
+            HelpOverlay.Attach(_root, "settings");
             _root.style.alignItems = Align.Center;
             _root.style.justifyContent = Justify.Center;
 
@@ -55,6 +56,18 @@ namespace Safehouse.UI
             _root.Q<Button>("navtab-quests").clicked += () => ScreenNavigator.Go("quests");
             _root.Q<Button>("navtab-session").clicked += () => ScreenNavigator.Go("session");
             _buttonOpenFolder.clicked += OpenDataFolder;
+
+            var game = Card();
+            game.Add(Text("GAME", "text-label"));
+            game.Add(Note("Safehouse " + Application.version));
+            var window = Row();
+            window.Add(Button("FULL SCREEN", () => Screen.SetResolution(
+                Display.main.systemWidth, Display.main.systemHeight, FullScreenMode.FullScreenWindow)));
+            window.Add(Button("WINDOW", () => Screen.SetResolution(1440, 900, FullScreenMode.Windowed)));
+            window.Add(Button("QUIT GAME", Application.Quit, primary: true));
+            game.Add(window);
+            var dataCard = _labelDataFolder.parent;
+            dataCard.parent.Insert(dataCard.parent.IndexOf(dataCard) + 1, game);
 
             var panel = new FacetedPanel();
             panel.style.width = 460;

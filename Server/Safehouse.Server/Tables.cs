@@ -446,7 +446,7 @@ namespace Safehouse.Server
                 var entry = entries.FirstOrDefault(candidate => candidate.TokenId == token.TokenId)
                     ?? new TableProtocol.SettleEntry(token.TokenId, token.Out ? CharacterSheet.Downed : CharacterSheet.Active, 0, 0, null);
                 var profile = Current(seat.Seat) ?? seat.Profile;
-                var after = GmRules.Settle(profile, token, entry.Status, entry.Xp, entry.Roubles, entry.Items, _catalog);
+                var after = GmRules.Settle(profile, token, entry.Status, entry.Xp, entry.Roubles, entry.Items, _catalog, _gear);
                 var items = entry.Items.Count > 0 ? ", " + string.Join(", ", entry.Items.Select(item => _catalog[item].Name)) : "";
                 results.Add((seat.Seat, ProfileSerializer.Serialize(after)));
                 lines.Add(

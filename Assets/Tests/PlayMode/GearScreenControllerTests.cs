@@ -2,6 +2,7 @@ using System.Collections;
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
+using Safehouse.Core;
 using Safehouse.Data;
 using Safehouse.UI;
 using Safehouse.UI.Sample;
@@ -40,6 +41,7 @@ namespace Safehouse.Tests
             // nothing a test does reaches the real saves.
             _dataRoot = Path.Combine(Path.GetTempPath(), "safehouse-test-data-" + System.Guid.NewGuid().ToString("N"));
             GearScreenController.DataFolderOverride = _dataRoot;
+            GearScreenController.FirstCharacter = Safehouse.UI.Sample.SampleCharacter.Build;
         }
 
         [TearDown]
@@ -51,6 +53,7 @@ namespace Safehouse.Tests
             }
 
             GearScreenController.DataFolderOverride = null;
+            GearScreenController.FirstCharacter = StarterCharacter.Build;
             if (Directory.Exists(_dataRoot))
             {
                 Directory.Delete(_dataRoot, recursive: true);
@@ -81,6 +84,64 @@ namespace Safehouse.Tests
             var texture = new Texture2D(width, height, TextureFormat.RGBA32, false);
             File.WriteAllBytes(Path.Combine(folder, itemId + ".png"), texture.EncodeToPNG());
             Object.DestroyImmediate(texture);
+        }
+
+        [UnityTest]
+        public IEnumerator TheCharacterPanelsShowTheRealCharacter()
+        {
+            GearScreenController.FirstCharacter = StarterCharacter.Build;
+            var controller = CreateGearScreen();
+            yield return null;
+            var root = controller.GetComponent<UIDocument>().rootVisualElement;
+            Assert.AreEqual("440", root.Q<Label>("label-health").text);
+            Assert.AreEqual("", root.Q<Label>("label-conditions").text);
+            Assert.AreEqual(Gundog.Abilities.Count, root.Q<VisualElement>("abilities-grid").childCount);
+            StringAssert.Contains("SCAV VEST", root.Q<Label>("label-rig").text.ToUpperInvariant());
+            Assert.AreEqual("NO CLASS YET", root.Q<Label>("label-class").text);
+
+            var parts = controller.Session.Profile.BodyParts.ToDictionary(pair => pair.Key, pair => pair.Value);
+            parts["right_arm"] = 10;
+            controller.Session.Commit(controller.Session.Profile.With(bodyParts: parts,
+                conditions: new System.Collections.Generic.Dictionary<string, System.Collections.Generic.IReadOnlyList<string>>
+                    { ["right_arm"] = new[] { "fracture" } }));
+            ScreenNavigator.Go("gear");
+            Assert.AreEqual("390", root.Q<Label>("label-health").text);
+            Assert.AreEqual("FRACTURE — RIGHT ARM", root.Q<Label>("label-conditions").text);
+        }
+
+        [UnityTest]
+        public IEnumerator TheStashToolsAndItemButtonsWork()
+        {
+            var controller = CreateGearScreen();
+            yield return null;
+            var root = controller.GetComponent<UIDocument>().rootVisualElement;
+            var before = controller.Session.Profile.Stash.Stash.Select(item => item.InstanceId).OrderBy(id => id).ToList();
+            Assert.IsNull(controller.TrySortStash());
+            CollectionAssert.AreEqual(before, controller.Session.Profile.Stash.Stash.Select(item => item.InstanceId).OrderBy(id => id));
+
+            root.Q<Button>("cell-" + controller.FirstInstanceOf("salewa-first-aid-kit"));
+            root.Q<TextField>("field-search").value = "salewa";
+            yield return null;
+            Assert.AreEqual(1f, root.Q<Button>("cell-" + controller.FirstInstanceOf("salewa-first-aid-kit")).style.opacity.value);
+            Assert.Less(root.Q<Button>("cell-" + controller.FirstInstanceOf("physical-bitcoin")).style.opacity.value, 0.5f);
+            root.Q<TextField>("field-search").value = "";
+
+            var helmet = controller.FirstInstanceOf("altyn-bulletproof-helmet-olive-drab");
+            controller.SelectItem(helmet);
+            Assert.IsNull(controller.TryEquipSelected());
+            Assert.AreEqual(helmet, controller.EquippedInstanceIn(LoadoutSlots.Helmet));
+            controller.SelectItem(helmet);
+            Assert.AreEqual("TAKE OFF", root.Q<Button>("button-equip").text);
+            Assert.IsNull(controller.TryEquipSelected());
+            Assert.AreEqual(GearScreenController.StashGridName, controller.GridOf(helmet));
+
+            var bandage = controller.FirstInstanceOf("army-bandage");
+            controller.SelectItem(bandage);
+            Assert.IsNull(controller.TryTransferSelected());
+            Assert.AreEqual(GearScreenController.BackpackGridName, controller.GridOf(bandage));
+            controller.SelectItem(bandage);
+            Assert.IsNull(controller.TryTransferSelected());
+            Assert.AreEqual(GearScreenController.StashGridName, controller.GridOf(bandage));
         }
 
         [UnityTest]
@@ -728,7 +789,9 @@ namespace Safehouse.Tests
             CloseScreen();
 
             var repository = Saves();
-            repository.Save(repository.Load(SampleId).With(status: "downed"));
+            var parts = repository.Load(SampleId).BodyParts.ToDictionary(pair => pair.Key, pair => pair.Value);
+            parts["thorax"] = 0;
+            repository.Save(repository.Load(SampleId).With(status: "downed", bodyParts: parts));
             var downed = CreateGearScreen();
             yield return null;
             StringAssert.Contains("downed", downed.TryTransferItem(id, "backpack", 5, 7, 0));

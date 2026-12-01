@@ -77,6 +77,7 @@ namespace Safehouse.Smoke
             playerView = State(playerInbox);
             gmView = State(gmInbox);
             Check(gmView.Session.Log.Last() == playerView.Session.Log.Last(), $"the server rolls the player's check: {playerView.Session.Log.Last()}");
+            Check(!playerView.Session.Log.Last().Contains("mod"), "without the modifier the player sent");
 
             await player.Send(TableProtocol.Act(new TableCommand(TableCommand.Say, mine, text: "Moving up.")));
             playerView = State(playerInbox);
@@ -89,6 +90,27 @@ namespace Safehouse.Smoke
             gmView = State(gmInbox);
             Check(gmView.Session.Token(mine).X == token.X + 1, "the player moves their own token");
 
+            // in a round: one action, and the move comes before it
+            await gm.Send(TableProtocol.Set(gmView.Version, gmView.Session.With(round: 1)));
+            State(playerInbox);
+            State(gmInbox);
+            await player.Send(TableProtocol.Act(new TableCommand(TableCommand.Check, mine, label: entry.Label)));
+            State(playerInbox);
+            gmView = State(gmInbox);
+            Check(gmView.Session.Token(mine).ActionsLeft == 0, "a check in a round is the action");
+            foreach (var again in new[]
+            {
+                new TableCommand(TableCommand.Check, mine, label: entry.Label), new TableCommand(TableCommand.Say, mine, text: entry.Label),
+                new TableCommand(TableCommand.Move, mine, x: token.X + 2, y: token.Y),
+            })
+            {
+                await player.Send(TableProtocol.Act(again));
+                Check(Take(playerInbox).Value<string>("type") == "error", $"then no more: {again.Kind}");
+            }
+
+            await gm.Send(TableProtocol.Set(gmView.Version, GmTable.Refresh(gmView.Session, mine)));
+            State(playerInbox);
+            gmView = State(gmInbox);
             var npc = GmRules.Npc(Guid.NewGuid().ToString("N"), "Scav", 2, "assault-rifle", "Caliber545x39", 0, 10, 0, 0, SessionToken.Enemy);
             await gm.Send(TableProtocol.Set(gmView.Version, gmView.Session.With(tokens: gmView.Session.Tokens.Concat(new[] { npc }))));
             State(playerInbox);

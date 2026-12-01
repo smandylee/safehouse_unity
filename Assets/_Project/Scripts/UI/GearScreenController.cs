@@ -4,7 +4,6 @@ using System.Globalization;
 using System.Linq;
 using Safehouse.Core;
 using Safehouse.Data;
-using Safehouse.UI.Sample;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -17,10 +16,10 @@ namespace Safehouse.UI
     ///
     /// It shows the open character (<see cref="CharacterSession"/>): every change is committed - which saves
     /// it - before the screen shows it, so a change that cannot be saved is refused and the screen keeps
-    /// matching the file. The health / abilities panels are still hand-written (see the Unity project README).
+    /// matching the file. GearScreenPanels.cs has the panels about the character.
     /// </summary>
     [RequireComponent(typeof(UIDocument))]
-    public sealed class GearScreenController : MonoBehaviour
+    public sealed partial class GearScreenController : MonoBehaviour
     {
         public const string StashGridName = "stash";
         public const string RigGridName = "rig";
@@ -89,6 +88,9 @@ namespace Safehouse.UI
 
         private GridView StashView => _views[0];
 
+        /// <summary>Builds the character a new player starts with. Tests put their own here.</summary>
+        public static Func<IReadOnlyDictionary<string, ItemDefinition>, Profile> FirstCharacter { get; set; } = StarterCharacter.Build;
+
         private void OnEnable()
         {
             _catalog = CatalogLoader.Load();
@@ -97,6 +99,7 @@ namespace Safehouse.UI
 
             _root = GetComponent<UIDocument>().rootVisualElement;
             Chrome.Backdrop.Apply(_root);
+            HelpOverlay.Attach(_root, "gear");
 
             // The panel scales the 1440x900 design to fit the window but keeps its proportions, so
             // a window of a different aspect ratio leaves a strip of empty space on one axis.
@@ -147,6 +150,7 @@ namespace Safehouse.UI
             _root.Q<Button>("character-prev").clicked += () => CycleCharacter(-1);
             _root.Q<Button>("character-next").clicked += () => CycleCharacter(1);
 
+            WirePanels();
             CreateToast();
             OpenSession();
             ApplyProfile();
@@ -199,17 +203,27 @@ namespace Safehouse.UI
 
         private void OpenSession()
         {
+            var first = false;
             var notices = new List<string>();
             var folder = DataFolderOverride ?? ProfileRepository.DefaultFolder;
             var preferred = DataFolderOverride == null ? PlayerPrefs.GetString(LastCharacterKey, null) : null;
             try
             {
-                _session = CharacterSession.Open(_catalog, folder, () => SampleCharacter.Build(_catalog), preferred, notices);
+                if (DataFolderOverride == null)
+                {
+                    ProfileRepository.AdoptOldFolder();
+                }
+
+                _session = CharacterSession.Open(_catalog, folder, () =>
+                {
+                    first = true;
+                    return FirstCharacter(_catalog);
+                }, preferred, notices);
             }
             catch (StorageException error)
             {
                 // A screen that works but cannot save, with a warning that stays up, beats a blank one.
-                _session = CharacterSession.Unsaved(SampleCharacter.Build(_catalog));
+                _session = CharacterSession.Unsaved(FirstCharacter(_catalog));
                 _persistentMessage = "Saving is unavailable - changes will NOT be kept.\n" + error.Message;
                 ShowMessage(_persistentMessage, persistent: true);
                 return;
@@ -218,6 +232,10 @@ namespace Safehouse.UI
             if (notices.Count > 0)
             {
                 ShowMessage(string.Join("\n", notices));
+            }
+            else if (first && DataFolderOverride == null)
+            {
+                ShowMessage("Welcome. Name your recruit and choose a class on CHARACTER, then DEPLOY on your first trip.");
             }
         }
 
@@ -268,6 +286,7 @@ namespace Safehouse.UI
             _labelSelectedWeight.text = "—";
             _labelSelectedPerCell.text = "—";
             _swatchSelected.style.backgroundImage = StyleKeyword.None;
+            RefreshSelectionButtons();
         }
 
         /// <summary>The open character's name.</summary>
@@ -456,20 +475,27 @@ namespace Safehouse.UI
             }
             else
             {
-                cell.Add(MonogramLabel(item));
-
                 if (width >= 2 || height >= 2)
                 {
-                    var label = new Label(item.Name.ToUpperInvariant());
-                    label.AddToClassList("cell-label");
-                    cell.Add(label);
+                    cell.Add(MonogramLabel(item));
                 }
+
+                cell.Add(NameLabel(item, width));
             }
 
             var instanceId = instance.InstanceId;
             cell.clicked += () => SelectItem(instanceId);
             RegisterDrag(cell, () => instanceId);
             return cell;
+        }
+
+        /// <summary>An item's name in its cell, for when there is no picture of it.</summary>
+        internal static Label NameLabel(ItemDefinition item, int width)
+        {
+            var label = new Label(item.Name) { pickingMode = PickingMode.Ignore };
+            label.AddToClassList("cell-label");
+            label.EnableInClassList("cell-label-small", width == 1);
+            return label;
         }
 
         internal static Label MonogramLabel(ItemDefinition item) =>
@@ -677,6 +703,7 @@ namespace Safehouse.UI
             }
 
             _labelCarried.text = $"{carried} / {capacity}";
+            RefreshCharacterPanels();
         }
 
         // ---- looking items up: an item is in exactly one grid, or worn ----
@@ -1347,6 +1374,7 @@ namespace Safehouse.UI
             _labelSelectedValue.text = Spaced(item.BaseValue);
             _labelSelectedWeight.text = $"{item.Weight:0.00} kg";
             _labelSelectedPerCell.text = Spaced(item.BaseValue / (width * height));
+            RefreshSelectionButtons();
         }
 
         internal static string Monogram(string category)

@@ -35,6 +35,7 @@ namespace Safehouse.Tests
             _dataRoot = Path.Combine(Path.GetTempPath(), "safehouse-quests-data-" + Guid.NewGuid().ToString("N"));
             _iconRoot = Path.Combine(Path.GetTempPath(), "safehouse-quests-icons-" + Guid.NewGuid().ToString("N"));
             GearScreenController.DataFolderOverride = _dataRoot;
+            GearScreenController.FirstCharacter = Safehouse.UI.Sample.SampleCharacter.Build;
             IconLibrary.DefaultFolder = _iconRoot;
         }
 
@@ -52,6 +53,7 @@ namespace Safehouse.Tests
             }
 
             GearScreenController.DataFolderOverride = null;
+            GearScreenController.FirstCharacter = StarterCharacter.Build;
             IconLibrary.DefaultFolder = null;
             foreach (var folder in new[] { _dataRoot, _iconRoot })
             {

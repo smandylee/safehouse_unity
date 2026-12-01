@@ -367,6 +367,96 @@ namespace Safehouse.Tests
         }
 
         [Test]
+        public void APlayerHasOneActionARoundAndNoSayInTheOdds()
+        {
+            var mine = Shooter(0, 0);
+            var foe = Dummy(8, 0, 400);
+            var own = new HashSet<string> { mine.TokenId };
+            var random = PythonRandom.Seed(3);
+            GmSession Play(GmSession at, string kind, string text = null, string label = null, int x = 0, int modifier = 0) =>
+                GmTable.Play(at, new TableCommand(kind, mine.TokenId, text, x, 0, label, modifier, foe.TokenId), own, NoSheet, Rules, random);
+            void Refused(GmSession at, string kind, string text = null, string label = null, int x = 0) =>
+                Assert.Throws<ValidationException>(() => Play(at, kind, text, label, x));
+
+            var setting = Table(mine, foe);
+            Assert.AreEqual(1, Play(Play(setting, TableCommand.Attack), TableCommand.Attack).Token(mine.TokenId).ActionsLeft,
+                "before the first round nothing is counted");
+
+            var round = setting.With(round: 1);
+            var shot = Play(round, TableCommand.Attack);
+            Assert.AreEqual(0, shot.Token(mine.TokenId).ActionsLeft);
+            Refused(shot, TableCommand.Attack);
+            Refused(shot, TableCommand.Check, label: "Tactics");
+            Refused(shot, TableCommand.Say, text: "Tactics");
+            Refused(shot, TableCommand.Move, x: 1);
+            Assert.AreEqual("Shooter: Covering!", Play(shot, TableCommand.Say, text: "Covering!").Log.Last(), "talk is free");
+            StringAssert.Contains("Toughness", Play(shot, TableCommand.Check, label: "Toughness").Log.Last(), "and so is resisting");
+            Assert.DoesNotThrow(() => Play(GmTable.Refresh(shot, mine.TokenId), TableCommand.Attack));
+            Assert.DoesNotThrow(() => Play(GmRules.NextRound(shot, NoSheet, Rules, random), TableCommand.Attack));
+            Assert.DoesNotThrow(() => Play(shot.Replace(shot.Token(mine.TokenId).With(actionsLeft: 1)), TableCommand.Attack), "+1 ACTION");
+
+            StringAssert.DoesNotContain("mod", Play(round, TableCommand.Check, label: "Tactics", modifier: 90).Log.Last());
+            Refused(round, TableCommand.Say, text: "Tactics+90");
+            Assert.IsFalse(Play(round, TableCommand.Say, text: "S1D100<=50").Log.Last().StartsWith(GmChat.SecretMark), "players hide nothing");
+            var helped = Play(round.Replace(mine.With(gmModifier: 20)), TableCommand.Check, label: "Tactics");
+            StringAssert.Contains("(mod +20)", helped.Log.Last(), "the GM's modifier counts");
+            Assert.AreEqual(0, helped.Token(mine.TokenId).GmModifier, "once");
+
+            var dazed = round.Replace(mine.With(dazed: true));
+            Refused(dazed, TableCommand.Attack);
+            Assert.DoesNotThrow(() => Play(dazed, TableCommand.Check, label: "Toughness"));
+        }
+
+        [Test]
+        public void MovesInARoundAddUpAndAnUsedArtStaysUsed()
+        {
+            var runner = Dummy(0, 0);
+            var round = Table(runner).With(round: 1);
+            // move power 8 on 2 m squares: careful 2, normal 4, full 18
+            var once = GmRules.MoveToken(round, runner.TokenId, 2, 0, 8);
+            Assert.AreEqual(GmRules.Careful, once.Token(runner.TokenId).Moving);
+            var twice = GmRules.MoveToken(once, runner.TokenId, 4, 0, 8);
+            Assert.AreEqual(GmRules.Normal, twice.Token(runner.TokenId).Moving, "two careful moves make a normal one");
+            var far = GmRules.MoveToken(twice, runner.TokenId, 18, 0, 8);
+            Assert.AreEqual(GmRules.Full, far.Token(runner.TokenId).Moving);
+            Assert.Throws<ValidationException>(() => GmRules.MoveToken(far, runner.TokenId, 17, 0, 8), "and no further, even back");
+            Assert.AreEqual(0, GmRules.NextRound(far, NoSheet, Rules, PythonRandom.Seed(1)).Token(runner.TokenId).Moved);
+
+            var sheet = new GundogSheet(Gundog.Abilities.ToDictionary(stat => stat.StatId, stat => 8), "assault", "sniper",
+                new[] { "assault-5", "assault-7", "assault-8", "sniper-5", "sniper-2" }.Select(id => new GundogArtPick(id)),
+                new Dictionary<string, int> { ["rifle"] = 5 }, Enumerable.Repeat("", Gundog.CareerLines).ToList(), 0, "", "", "", "");
+            var own = new HashSet<string> { runner.TokenId };
+            var use = new TableCommand(TableCommand.Art, runner.TokenId, artKey: sheet.Arts[0].Key);
+            var used = GmTable.Play(Table(runner), use, own, _ => sheet, Rules, PythonRandom.Seed(1));
+            CollectionAssert.Contains(used.Token(runner.TokenId).ArtsUsed, sheet.Arts[0].Key);
+            Assert.Throws<ValidationException>(() => GmTable.Play(used, use, own, _ => sheet, Rules, PythonRandom.Seed(1)),
+                "only the GM gives it back");
+        }
+
+        [Test]
+        public void InitiativeListsTheWinningSideFirstAndTheRoundEndsIt()
+        {
+            var slow = GmRules.Npc(NewId(), "Slow", 1, null, null, 0, 20, 0, 0, SessionToken.Party);
+            var quick = GmRules.Npc(NewId(), "Quick", 5, null, null, 0, 20, 1, 0, SessionToken.Party);
+            var foe = GmRules.Npc(NewId(), "Foe", 3, null, null, 0, 20, 5, 0, SessionToken.Enemy);
+            var down = GmRules.Npc(NewId(), "Down", 3, null, null, 0, 20, 6, 0, SessionToken.Enemy).With(unconscious: true);
+            for (var seed = 1; seed <= 12; seed++)
+            {
+                var rolled = GmRules.Initiative(Table(slow, quick, foe, down), NoSheet, Rules, PythonRandom.Seed(seed));
+                var order = rolled.Order.ToList();
+                Assert.AreEqual(3, order.Count, "the fallen do not act");
+                Assert.AreEqual(order.IndexOf(quick.TokenId) + 1, order.IndexOf(slow.TokenId), "a side keeps together, the better tactician first");
+                Assert.AreEqual(rolled.Log.Any(line => line.Contains("The enemy acts first")), order[0] == foe.TokenId);
+                var kept = GmSessionSerializer.FromJson(GmSessionSerializer.ToJson(
+                    rolled.Replace(quick.With(actionsLeft: 0, acted: true, moved: 3, gmModifier: -10))));
+                CollectionAssert.AreEqual(order, kept.Order);
+                var token = kept.Token(quick.TokenId);
+                Assert.AreEqual((0, true, 3, -10), (token.ActionsLeft, token.Acted, token.Moved, token.GmModifier));
+                Assert.IsEmpty(GmRules.NextRound(rolled, NoSheet, Rules, PythonRandom.Seed(1)).Order);
+            }
+        }
+
+        [Test]
         public void ACharacterAtAnOnlineTableIsLockedUntilItIsSettled()
         {
             var seated = Profile.CreateNew(NewId(), "Seated").With(status: CharacterSheet.AtTable);

@@ -33,6 +33,7 @@ namespace Safehouse.UI
         {
             _root = GetComponent<UIDocument>().rootVisualElement;
             Chrome.Backdrop.Apply(_root);
+            HelpOverlay.Attach(_root, "scavenge");
             _main = _root.Q("scavenge-main");
             _detail = _root.Q("scavenge-detail");
             _log = _root.Q<Label>("scavenge-log");
@@ -60,7 +61,7 @@ namespace Safehouse.UI
             _nextTick = Time.unscaledTime + 1f;
             var session = GearScreenController.Current?.Session;
             var trip = OpenTrip(session);
-            if (trip != null && ExpeditionRules.Due(trip, Now()))
+            if (trip != null && ExpeditionRules.Due(trip, Now(), _expeditions?.TimeRate ?? 1.0))
             {
                 Run(() => Expeditions(session).Advance(trip, Now()), session);
             }
@@ -121,12 +122,12 @@ namespace Safehouse.UI
 
             column.Add(grid);
 
-            column.Add(new Button(() => { _night = !_night; Refresh(); })
+            column.Add(Styled(new Button(() => { _night = !_night; Refresh(); })
             {
                 text = _night ? "NIGHT" : "DAY",
                 style = { marginTop = 8, marginBottom = 4 },
-            });
-            column.Add(new Button(() =>
+            }));
+            column.Add(Styled(new Button(() =>
             {
                 _mode = _mode == ExpeditionModes.Simulation ? ExpeditionModes.Direct : ExpeditionModes.Simulation;
                 Refresh();
@@ -134,10 +135,10 @@ namespace Safehouse.UI
             {
                 text = _mode == ExpeditionModes.Simulation ? "MODE  SIMULATED" : "MODE  DIRECT",
                 style = { marginBottom = 12 },
-            });
-            column.Add(new Button(() => Run(() =>
+            }));
+            column.Add(Styled(new Button(() => Run(() =>
                 Expeditions(session).Launch(_mapId, _night, new[] { session.Profile }, Now(), _mode), session))
-            { text = "LAUNCH" });
+            { text = "LAUNCH" }, primary: true));
             var scroll = new ScrollView(ScrollViewMode.Vertical);
             scroll.style.flexGrow = 1;
             scroll.Add(column);
@@ -194,19 +195,19 @@ namespace Safehouse.UI
         {
             if (trip.Status == ExpeditionStatus.Active)
             {
-                var left = trip.ZoneStartedAt + ExpeditionRules.ZoneSeconds(trip.ZoneId, trip.Night) - (long)Now();
+                var left = trip.ZoneStartedAt + (long)Math.Ceiling(ExpeditionRules.ZoneSeconds(trip.ZoneId, trip.Night) * (_expeditions?.TimeRate ?? 1.0)) - (long)Now();
                 column.Add(new Label(left > 0 ? "Zone resolves in " + left + "s" : "Resolving…"));
             }
             else if (trip.Status == ExpeditionStatus.AwaitingChoice)
             {
                 if (ExpeditionRules.CanGoDeeper(trip))
                 {
-                    column.Add(new Button(() => Run(() => Expeditions(session).ChooseContinue(trip, Now()), session))
-                    { text = "GO DEEPER" });
+                    column.Add(Styled(new Button(() => Run(() => Expeditions(session).ChooseContinue(trip, Now()), session))
+                    { text = "GO DEEPER" }));
                 }
 
-                column.Add(new Button(() => Run(() => Expeditions(session).ChooseExtract(trip), session))
-                { text = "EXTRACT", style = { marginTop = 6 } });
+                column.Add(Styled(new Button(() => Run(() => Expeditions(session).ChooseExtract(trip), session))
+                { text = "EXTRACT", style = { marginTop = 6 } }, primary: true));
             }
             else
             {
@@ -329,10 +330,17 @@ namespace Safehouse.UI
             party[0].AddToClassList("text-label");
             foreach (var profileId in trip.Party)
             {
-                party.Add(MemberCard(session.Repository.Load(profileId)));
+                party.Add(MemberCard(session.Repository.Load(profileId), trip));
             }
 
             _detail.Add(party);
+        }
+
+        private static Button Styled(Button button, bool primary = false)
+        {
+            button.AddToClassList("btn");
+            button.AddToClassList(primary ? "btn-primary" : "btn-outline");
+            return button;
         }
 
         private static Button ChoiceButton(string text, bool primary, Action action)
@@ -344,7 +352,21 @@ namespace Safehouse.UI
             return button;
         }
 
-        private static VisualElement MemberCard(Profile profile)
+        private static GearData _gearData;
+
+        /// <summary>"42 rounds" left on this trip, or null if it is not counted (an older trip, or no weapon).</summary>
+        private static string RoundsLeft(Profile profile, Expedition trip)
+        {
+            _gearData = _gearData ?? GearLoader.Load(CatalogLoader.Load());
+            if (trip.Spent == null || trip.Status == ExpeditionStatus.Completed || profile.Loadout.Get(LoadoutSlots.Primary) == null)
+            {
+                return null;
+            }
+
+            return Math.Max(0, Supplies.Rounds(profile, _gearData) - trip.SpentBy(profile.ProfileId).Rounds) + " rounds";
+        }
+
+        private static VisualElement MemberCard(Profile profile, Expedition trip)
         {
             var card = new VisualElement { style = { marginTop = 8 } };
             var header = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween } };
@@ -355,7 +377,8 @@ namespace Safehouse.UI
             header.Add(stateLabel);
             card.Add(header);
 
-            var hp = new Label(profile.Health + " / " + CharacterSheet.MaxHealth);
+            var hp = new Label(profile.Health + " / " + CharacterSheet.MaxHealth
+                + (RoundsLeft(profile, trip) is string rounds ? "   ·   " + rounds : ""));
             hp.AddToClassList("text-mono");
             hp.style.marginTop = 2;
             hp.style.marginBottom = 6;
@@ -479,6 +502,8 @@ namespace Safehouse.UI
                 _expeditions = new ExpeditionSession(new ExpeditionRepository(folder), session.Repository,
                     session.AccountRepository, _maps, MapLoader.LoadContainers(Catalog()), GearLoader.Load(Catalog()),
                     CombatLoader.Load(), RaidLoader.Load(), Catalog(), LoadQuests());
+                var hideout = HideoutLoader.Load();
+                _expeditions.Perks = () => new HideoutPerks(hideout, session.Account);
             }
 
             return _expeditions;

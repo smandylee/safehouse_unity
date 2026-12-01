@@ -134,13 +134,16 @@ namespace Safehouse.Core
             var range = track.Ranges[runner.Range];
             var (rate, level) = SkillRate(token, sheets(token), range.Skill, rules);
             rate += range.Modifier - 10 * runner.Rolls - token.ConditionMinus;
-            var roll = DualRoll.Roll(rate, level, random);
+            var lines = new List<string>();
+            var bonus = GmArts.Bonus(token, range.Skill);
+            DualRoll roll;
+            (session, roll) = GmArts.Roll(session, tokenId, range.Skill, rate, level, random, lines);
+            session = GmArts.Done(session, tokenId, range.Skill);
+            rate += bonus;
             var skillName = Gundog.FindSkill(range.Skill).Name;
-            var lines = new List<string>
-            {
+            lines.Add(
                 GmRules.Describe(token.Name, $"{RangeName(track, runner.Range)} {skillName}" +
-                    (runner.Rolls > 0 ? $" (roll {runner.Rolls + 1}, −{10 * runner.Rolls})" : ""), rate, roll),
-            };
+                    (runner.Rolls > 0 ? $" (roll {runner.Rolls + 1}, −{10 * runner.Rolls})" : ""), rate, roll));
 
             int rangeIndex = runner.Range, cell = runner.Cell;
             bool stopped = false, done = false;

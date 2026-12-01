@@ -14,7 +14,7 @@ namespace Safehouse.Core
     /// </summary>
     public sealed class Profile
     {
-        public const int SchemaVersion = 13;
+        public const int SchemaVersion = 14;
 
         public const int DefaultMoney = 500_000;
         public const int DefaultStashWidth = 10;
@@ -36,8 +36,12 @@ namespace Safehouse.Core
             IReadOnlyDictionary<string, int> abilities,
             PersonalRoom room = null,
             GundogSheet gundog = null,
-            QuestProgress quests = null)
+            QuestProgress quests = null,
+            IReadOnlyDictionary<string, int> opened = null)
         {
+            Opened = (opened ?? new Dictionary<string, int>()).Where(pair => pair.Value > 0)
+                .OrderBy(pair => pair.Key, System.StringComparer.Ordinal)
+                .ToDictionary(pair => Validate.Text(pair.Key, "Opened supply", 160), pair => Validate.Integer(pair.Value, "Opened supply", 0, 1_000_000));
             ProfileId = Validate.Identifier(profileId, "profile_id", instance: true);
             DisplayName = Validate.Text(displayName, "Character name", CharacterSheet.MaxNameLength).Trim();
             if (DisplayName.Length == 0)
@@ -98,6 +102,12 @@ namespace Safehouse.Core
         /// <summary>Which quests are done, and which maps have ever been extracted from. Unity-only.</summary>
         public QuestProgress Quests { get; }
 
+        /// <summary>
+        /// How much of the magazine and medicine in use is already gone (<see cref="Supplies"/>): "rounds:" and a
+        /// caliber, or "med:" and an item. It carries over from one trip or session to the next.
+        /// </summary>
+        public IReadOnlyDictionary<string, int> Opened { get; }
+
         /// <summary>Total hit points: derived from the body parts, never stored.</summary>
         public int Health => BodyParts.Values.Sum();
 
@@ -126,12 +136,13 @@ namespace Safehouse.Core
             IReadOnlyDictionary<string, string> bio = null,
             GundogSheet gundog = null,
             QuestProgress quests = null,
-            string displayName = null) =>
+            string displayName = null,
+            IReadOnlyDictionary<string, int> opened = null) =>
             new Profile(ProfileId, displayName ?? DisplayName, money ?? Money,
                 stash ?? Stash, rig ?? Rig, backpack ?? Backpack,
                 traders ?? Traders, status ?? Status, loadout ?? Loadout,
                 bodyParts ?? BodyParts, conditions ?? Conditions, bio ?? Bio, abilities ?? Abilities,
-                room ?? Room, gundog ?? Gundog, quests ?? Quests);
+                room ?? Room, gundog ?? Gundog, quests ?? Quests, opened ?? Opened);
 
         private static IReadOnlyDictionary<string, int> CheckBodyParts(IReadOnlyDictionary<string, int> parts)
         {

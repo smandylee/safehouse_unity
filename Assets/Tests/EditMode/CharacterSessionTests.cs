@@ -227,7 +227,53 @@ namespace Safehouse.Tests
         }
 
         [Test]
-        public void OpeningASessionTicksGeneratorFuelConsumption()
+        public void TheStarterCharacterIsArmedWithThingsThatExistAndFit()
+        {
+            var gear = GearLoader.Load(Catalog);
+            var starter = Safehouse.UI.StarterCharacter.Build(Catalog);
+            foreach (var (slot, itemId) in Safehouse.UI.StarterCharacter.Worn)
+            {
+                Assert.AreEqual(slot, gear.SlotOf(itemId), itemId);
+                Assert.AreEqual(itemId, starter.Loadout.Get(slot).ItemId);
+            }
+
+            Assert.AreEqual(90, Supplies.Rounds(starter, gear));
+            Assert.AreEqual(starter.ProfileId, ProfileSerializer.FromJson(ProfileSerializer.ToJson(starter)).ProfileId);
+            Assert.AreNotEqual(starter.ProfileId, Safehouse.UI.StarterCharacter.Build(Catalog).ProfileId);
+        }
+
+        [Test]
+        public void SavesFromBeforeTheRenameAreCopiedOnceAndLeftAlone()
+        {
+            var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "safehouse-adopt-" + System.Guid.NewGuid().ToString("N"));
+            var old = System.IO.Path.Combine(root, "old");
+            var now = System.IO.Path.Combine(root, "now");
+            try
+            {
+                ProfileRepository.AdoptOldFolder(old, now);
+                Assert.IsFalse(System.IO.Directory.Exists(now), "nothing to copy");
+                System.IO.Directory.CreateDirectory(System.IO.Path.Combine(old, "saves"));
+                System.IO.File.WriteAllText(System.IO.Path.Combine(old, "saves", "a.json"), "one");
+                System.IO.File.WriteAllText(System.IO.Path.Combine(old, ".safehouse.lock"), "");
+                ProfileRepository.AdoptOldFolder(old, now);
+                Assert.AreEqual("one", System.IO.File.ReadAllText(System.IO.Path.Combine(now, "saves", "a.json")));
+                Assert.IsFalse(System.IO.File.Exists(System.IO.Path.Combine(now, ".safehouse.lock")));
+                System.IO.File.WriteAllText(System.IO.Path.Combine(old, "saves", "a.json"), "two");
+                ProfileRepository.AdoptOldFolder(old, now);
+                Assert.AreEqual("one", System.IO.File.ReadAllText(System.IO.Path.Combine(now, "saves", "a.json")), "only once");
+                Assert.AreEqual("two", System.IO.File.ReadAllText(System.IO.Path.Combine(old, "saves", "a.json")));
+            }
+            finally
+            {
+                if (System.IO.Directory.Exists(root))
+                {
+                    System.IO.Directory.Delete(root, true);
+                }
+            }
+        }
+
+        [Test]
+        public void FuelBurnsOnlyWhileTheGameIsOpen()
         {
             var startTime = 1000.0;
             var session = Open(clock: () => startTime);
@@ -239,8 +285,14 @@ namespace Safehouse.Tests
             var later = startTime + 3600.0; // one hour later
             var reopened = Open(clock: () => later);
             Assert.AreEqual(later, reopened.Account.LastFuelTick);
+            Assert.AreEqual(Hideout.DefaultFuel, reopened.Account.Hideout.Fuel, 0.0001, "closed, so nothing burned");
+            for (var minute = 1; minute <= 60; minute++)
+            {
+                reopened.Tick(later + minute * 60.0);
+            }
+
             Assert.AreEqual(Hideout.DefaultFuel - 10.0, reopened.Account.Hideout.Fuel, 0.0001,
-                "one hour of fuel for one character should be consumed");
+                "one hour of play for one character");
         }
     }
 }

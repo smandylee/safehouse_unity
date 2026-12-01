@@ -22,9 +22,28 @@ namespace Safehouse.Tests
     public sealed class PanelChromeTests
     {
         private GameObject _host;
+        private string _dataRoot;
+
+        [SetUp]
+        public void SetUp()
+        {
+            // The gear screen opens a save folder: never the player's own.
+            _dataRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "safehouse-test-data-" + System.Guid.NewGuid().ToString("N"));
+            Safehouse.UI.GearScreenController.DataFolderOverride = _dataRoot;
+        }
 
         [TearDown]
         public void TearDown()
+        {
+            TearDownHost();
+            Safehouse.UI.GearScreenController.DataFolderOverride = null;
+            if (System.IO.Directory.Exists(_dataRoot))
+            {
+                System.IO.Directory.Delete(_dataRoot, true);
+            }
+        }
+
+        private void TearDownHost()
         {
             if (_host != null)
             {

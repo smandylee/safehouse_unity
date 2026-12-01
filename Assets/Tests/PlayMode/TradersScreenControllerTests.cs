@@ -36,6 +36,7 @@ namespace Safehouse.Tests
             _dataRoot = Path.Combine(Path.GetTempPath(), "safehouse-trade-data-" + System.Guid.NewGuid().ToString("N"));
             _iconRoot = Path.Combine(Path.GetTempPath(), "safehouse-trade-icons-" + System.Guid.NewGuid().ToString("N"));
             GearScreenController.DataFolderOverride = _dataRoot;
+            GearScreenController.FirstCharacter = Safehouse.UI.Sample.SampleCharacter.Build;
             IconLibrary.DefaultFolder = _iconRoot;
         }
 
@@ -53,6 +54,7 @@ namespace Safehouse.Tests
             }
 
             GearScreenController.DataFolderOverride = null;
+            GearScreenController.FirstCharacter = StarterCharacter.Build;
             IconLibrary.DefaultFolder = null;
             foreach (var folder in new[] { _dataRoot, _iconRoot })
             {
@@ -362,7 +364,9 @@ namespace Safehouse.Tests
             _gearHost = null;
 
             var repository = Saves();
-            repository.Save(repository.Load(SampleId).With(status: "downed"));
+            var parts = repository.Load(SampleId).BodyParts.ToDictionary(pair => pair.Key, pair => pair.Value);
+            parts["thorax"] = 0;
+            repository.Save(repository.Load(SampleId).With(status: "downed", bodyParts: parts));
             var second = CreateScreens();
             yield return null;
             ScreenNavigator.Go("traders");

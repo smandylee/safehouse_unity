@@ -47,9 +47,29 @@ namespace Safehouse.Data
                 ["lethal_passed"] = token.LethalPassed,
                 ["moving"] = token.Moving,
                 ["arts_used"] = new JArray(token.ArtsUsed),
+                ["actions_left"] = token.ActionsLeft,
+                ["acted"] = token.Acted,
+                ["moved"] = token.Moved,
+                ["gm_modifier"] = token.GmModifier,
+                ["limited"] = token.Limited,
+                ["rounds"] = token.Rounds,
+                ["reserve"] = token.Reserve,
+                ["fired"] = token.Fired,
+                ["aided"] = token.Aided,
+                ["effects"] = new JArray(token.Effects.Select(effect => new JObject
+                {
+                    ["art"] = effect.ArtId, ["key"] = effect.Key, ["owner"] = effect.OwnerId, ["kind"] = effect.Kind,
+                    ["amount"] = effect.Amount, ["skills"] = new JArray(effect.Skills), ["round"] = effect.Round,
+                })),
+                ["meds"] = new JArray(token.Meds.Select(med => new JObject
+                {
+                    ["item_id"] = med.ItemId, ["left"] = med.Left, ["used"] = med.Used, ["per_item"] = med.PerItem,
+                    ["kit"] = med.Kit, ["stops"] = med.Stops,
+                })),
                 ["image"] = token.Image == null ? JValue.CreateNull() : new JValue(token.Image),
             })),
             ["round"] = session.Round,
+            ["order"] = new JArray(session.Order),
             ["log"] = new JArray(session.Log),
             ["closed"] = session.Closed,
             ["notes"] = session.Notes,
@@ -141,13 +161,25 @@ namespace Safehouse.Data
                     token.Value<bool>("unconscious"), token.Value<bool>("dead"), token.Value<bool>("lethal_passed"),
                     token.Value<string>("moving"),
                     token["arts_used"] is JArray arts ? arts.Select(art => art.Value<string>()) : null,
-                    token["image"] == null || token["image"].Type == JTokenType.Null ? null : token.Value<string>("image"));
+                    token["image"] == null || token["image"].Type == JTokenType.Null ? null : token.Value<string>("image"),
+                    token.Value<int?>("actions_left") ?? 1, token.Value<bool?>("acted") ?? false,
+                    token.Value<int?>("moved") ?? 0, token.Value<int?>("gm_modifier") ?? 0,
+                    token.Value<bool?>("limited") ?? false, token.Value<int?>("rounds") ?? 0,
+                    token.Value<int?>("reserve") ?? 0, token.Value<int?>("fired") ?? 0, token.Value<bool?>("aided") ?? false,
+                    (token["meds"] as JArray)?.OfType<JObject>().Select(med => new TokenMed(med.Value<string>("item_id"),
+                        med.Value<int>("left"), med.Value<int>("used"), med.Value<int>("per_item"), med.Value<bool>("kit"),
+                        med.Value<int>("stops"))),
+                    (token["effects"] as JArray)?.OfType<JObject>().Select(effect => new TokenEffect(effect.Value<string>("art"),
+                        effect.Value<string>("key"), effect.Value<string>("owner"), effect.Value<string>("kind"),
+                        effect.Value<int>("amount"), ((JArray)effect["skills"]).Select(skill => skill.Value<string>()),
+                        effect.Value<bool>("round"))));
             });
             return new GmSession(raw.Value<string>("session_id"), raw.Value<string>("title"), raw.Value<int>("width"),
                 raw.Value<int>("height"), raw.Value<int>("scale"), terrain, tokens, raw.Value<int>("round"),
                 ((JArray)raw["log"]).Select(line => line.Value<string>()), raw.Value<bool>("closed"),
                 raw["background"] == null || raw["background"].Type == JTokenType.Null ? null : raw.Value<string>("background"),
-                ReadTrs(raw["trs"]), raw.Value<string>("notes"));
+                ReadTrs(raw["trs"]), raw.Value<string>("notes"),
+                raw["order"] is JArray order ? order.Select(id => id.Value<string>()) : null);
         }
 
         public static byte[] Serialize(GmSession session) =>
