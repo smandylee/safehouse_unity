@@ -39,6 +39,8 @@ namespace Safehouse.Server
             _catalog = catalog;
         }
 
+        private readonly ConcurrentDictionary<Member, bool> _connected = new ConcurrentDictionary<Member, bool>();
+
         private sealed class Table
         {
             public readonly object Gate = new object();
@@ -77,6 +79,7 @@ namespace Safehouse.Server
         public async Task Serve(WebSocket socket, long user, string name, CancellationToken stop)
         {
             var member = new Member { Socket = socket, User = user, Name = name };
+            _connected[member] = true;
             try
             {
                 while (socket.State == WebSocketState.Open && !stop.IsCancellationRequested)
@@ -110,6 +113,7 @@ namespace Safehouse.Server
             }
             finally
             {
+                _connected.TryRemove(member, out _);
                 Leave(member);
                 if (socket.State == WebSocketState.Open)
                 {
@@ -157,7 +161,7 @@ namespace Safehouse.Server
                     var table = TableOf(member);
                     lock (table.Gate)
                     {
-                        if (member.User != table.GmUser)
+                        if (member.User != table.GmUser || !_store.IsGm(member.User))
                         {
                             throw new ValidationException("Only the GM changes the table that way.");
                         }
@@ -206,7 +210,7 @@ namespace Safehouse.Server
                     var table = TableOf(member);
                     lock (table.Gate)
                     {
-                        if (member.User != table.GmUser)
+                        if (member.User != table.GmUser || !_store.IsGm(member.User))
                         {
                             throw new ValidationException("Only the GM settles the table.");
                         }
@@ -233,6 +237,11 @@ namespace Safehouse.Server
 
         private List<(Member, JObject)> Open(Member member, GmSession session)
         {
+            if (!_store.IsGm(member.User))
+            {
+                throw new ValidationException("Only a GM account can open a table.");
+            }
+
             var existing = _tables.Values.FirstOrDefault(table => table.GmUser == member.User && table.Session.SessionId == session.SessionId);
             Leave(member);
             if (existing != null)
@@ -472,6 +481,49 @@ namespace Safehouse.Server
         /// <summary>The live session goes into the GM's cloud save, so it is never only in the server's memory.</summary>
         private void Save(Table table) =>
             _store.Overwrite(table.GmUser, SessionPath(table.Session), GmSessionSerializer.Serialize(table.Session));
+
+        /// <summary>Closes a player's connections: their sign-in was taken away.</summary>
+        public void Drop(long user)
+        {
+            foreach (var member in _connected.Keys.Where(member => member.User == user))
+            {
+                member.Socket.Abort();
+            }
+        }
+
+        /// <summary>Takes all of a player's characters off whatever tables they are at, as they sat down.</summary>
+        public async Task<int> Free(long user, string name)
+        {
+            var freed = 0;
+            foreach (var table in _tables.Values)
+            {
+                var outgoing = new List<(Member To, JObject Message)>();
+                lock (table.Gate)
+                {
+                    var theirs = table.Session.Closed ? new List<string>()
+                        : table.Characters.Where(pair => pair.Value.Seat.Owner == user).Select(pair => pair.Key).ToList();
+                    if (theirs.Count > 0)
+                    {
+                        foreach (var profileId in theirs)
+                        {
+                            Release(table, profileId);
+                        }
+
+                        freed += theirs.Count;
+                        outgoing = Commit(table, table.Session.With(
+                            tokens: table.Session.Tokens.Where(token => token.ProfileId == null || !theirs.Contains(token.ProfileId)),
+                            log: table.Session.Log.Concat(new[] { $"{name}'s characters leave the table." })));
+                    }
+                }
+
+                foreach (var (to, message) in outgoing)
+                {
+                    await Send(to, message);
+                }
+            }
+
+            return freed + Release(_store, name); // and those whose table is not open
+        }
 
         private static Table TableOf(Member member) => member.Table ?? throw new ValidationException("Join a table first.");
 

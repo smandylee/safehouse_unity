@@ -120,6 +120,7 @@ namespace Safehouse.UI
             _root = GetComponent<UIDocument>().rootVisualElement;
             Chrome.Backdrop.Apply(_root);
             HelpOverlay.Attach(_root, "session");
+            GmScreenController.AddTab(_root, "session");
             _left = _root.Q<ScrollView>("session-left");
             _tools = _root.Q<VisualElement>("session-tools");
             _board = _root.Q<VisualElement>("session-board");
@@ -622,7 +623,7 @@ namespace Safehouse.UI
             var link = Link;
             if (link == null || !link.SignedIn)
             {
-                _left.Add(Muted("Sign in on SETTINGS → CLOUD SAVE to run or join a table with other players."));
+                _left.Add(Muted("Sign in on the title screen (SETTINGS → TO THE TITLE SCREEN) to run or join a table with other players."));
                 return;
             }
 
@@ -679,6 +680,13 @@ namespace Safehouse.UI
                     RenderLeftTable();
                 }
 
+                return;
+            }
+
+            if (GameAccount.Current != null && !GameAccount.Current.IsGm)
+            {
+                _session = null; // only a GM runs sessions; everyone else joins one
+                RenderOnlineEntry();
                 return;
             }
 

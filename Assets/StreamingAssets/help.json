@@ -8,7 +8,7 @@
       "lines": [
         "Safehouse is a solo game whose characters you bring to a tabletop session with friends. You gear up, go on trips and grow alone; only SESSION is played together.",
         "# Your first half hour",
-        "- CHARACTER: name your recruit, choose a main and a sub class, spread the ability points, pick arts, then SAVE CHANGES.",
+        "- CHARACTER: make your first character: a name, a main and a sub class, ability points, skills and arts, then CREATE CHARACTER.",
         "- GEAR: check that a weapon, ammunition of its caliber and medicine are worn. Carry spare ammunition and medicine in the rig or backpack: they run out.",
         "- SCAVENGE: choose a map and LAUNCH. Come home alive with what you find and you earn XP.",
         "- TRADERS: sell what you do not need and buy what you do.",
@@ -32,6 +32,7 @@
       "title": "Character: creating and editing",
       "lines": [
         "NEW makes another character; EDIT changes the one that is open. Nothing changes until CREATE CHARACTER or SAVE CHANGES.",
+        "A new account starts by making its first character. That one brings a carbine, armor, ammunition and medicine; later ones start with roubles only.",
         "- PROFILE: the name and the story. Only the name is needed.",
         "- CLASS & ABILITIES: what the character is.",
         "- SKILLS: what they are good at.",
@@ -306,7 +307,8 @@
       ],
       "title": "Session: playing online",
       "lines": [
-        "Everyone first signs in on SETTINGS, under CLOUD SAVE.",
+        "Everyone signs in with their own account on the title screen.",
+        "Only a GM account can make sessions and open tables. Everyone else joins with a code.",
         "# The GM",
         "- Press OPEN THIS SESSION ONLINE and read the code out to the players.",
         "# The players",
@@ -481,13 +483,55 @@
       "headings": [
         "CLOUD SAVE"
       ],
-      "title": "Settings: cloud save",
+      "title": "Settings: account and cloud save",
       "lines": [
-        "Needed for online sessions, and handy for playing on two PCs. Solo play does not need it.",
-        "- First time: type a name and a password of your own, the invite code you were given, and press CREATE ACCOUNT. Use a password you use nowhere else.",
-        "- After that: name and password, SIGN IN. The invite code is needed only once.",
-        "- It syncs every 2 minutes while the game runs. SYNC NOW does it at once.",
-        "- If both sides changed you are asked which to keep. Choose carefully: the other one is replaced."
+        "Your account is made and signed in to on the title screen. Its characters, hideout and sessions are kept on the server and on this PC.",
+        "- It syncs when you sign in, every 2 minutes, and when you leave the game. SYNC NOW does it at once.",
+        "- If the server cannot be reached, choose PLAY OFFLINE on the title screen. The next sign-in catches up.",
+        "- If both this PC and the server changed you are asked which to keep. Choose carefully: the other one is replaced (a copy stays in the recovery folder).",
+        "- SIGN OUT goes back to the title screen. The saves stay on this PC, in a folder of their own for each account.",
+        "- CHANGE PASSWORD needs the current one, and signs your other PCs out. If you forgot it, ask a GM to reset it."
+      ]
+    },
+    {
+      "id": "gm",
+      "screen": "gm",
+      "headings": [
+        "INVITES"
+      ],
+      "title": "GM: invites",
+      "lines": [
+        "A GM runs the server: lets people in, helps them, and opens the tables. Only GM accounts have this tab, and the server checks it every time.",
+        "A new player needs an invite code to create an account.",
+        "- Choose for how many people, MAKE AN INVITE CODE, then COPY. The code is shown only until you leave this screen.",
+        "- Send it privately. CANCEL stops a code that has uses left.",
+        "GM accounts are made by whoever runs the server, not here."
+      ]
+    },
+    {
+      "id": "gm-players",
+      "screen": "gm",
+      "headings": [
+        "PLAYERS"
+      ],
+      "title": "GM: players",
+      "lines": [
+        "- RESET PASSWORD: for someone who forgot theirs. It signs them out everywhere and shows a temporary password once. They change it on SETTINGS.",
+        "- BLOCK: they can no longer sign in. Nothing of theirs is removed, and UNBLOCK undoes it.",
+        "- FREE CHARACTERS: takes their characters off every table, as they were when they sat down. For when a table cannot be settled.",
+        "Each asks SURE? before it happens. A GM cannot reset or block another GM."
+      ]
+    },
+    {
+      "id": "gm-record",
+      "screen": "gm",
+      "headings": [
+        "RECORD"
+      ],
+      "title": "GM: the record",
+      "lines": [
+        "What GMs and the server did, the latest first. Everyone who is a GM sees the same record.",
+        "Codes and passwords are never written in it."
       ]
     }
   ]

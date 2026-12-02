@@ -22,6 +22,9 @@ namespace Safehouse.UI
         /// <summary>The screen last shown with <see cref="Go"/>, or null if none has been (the scene's first screen is showing).</summary>
         public static string Current { get; private set; }
 
+        /// <summary>Which screens may be shown now; null for all of them.</summary>
+        public static Func<string, bool> Allowed { get; set; }
+
         public static void Register(string name, Action show, Action hide)
         {
             Screens[name] = new Screen { Show = show, Hide = hide };
@@ -39,7 +42,7 @@ namespace Safehouse.UI
         /// <summary>Shows the named screen and hides every other. An unknown name changes nothing.</summary>
         public static void Go(string name)
         {
-            if (!Screens.ContainsKey(name))
+            if (!Screens.ContainsKey(name) || Allowed != null && !Allowed(name))
             {
                 return;
             }

@@ -66,13 +66,15 @@ namespace Safehouse.UI
 
         private static IReadOnlyDictionary<string, ItemDefinition> Catalog => _catalog ?? (_catalog = CatalogLoader.Load());
 
-        private static Profile Current => GearScreenController.Current?.Session?.Profile;
+        private static Profile Current =>
+            GearScreenController.Current?.Session is CharacterSession session && !session.Pending ? session.Profile : null;
 
         private void OnEnable()
         {
             _root = GetComponent<UIDocument>().rootVisualElement;
             Chrome.Backdrop.Apply(_root);
             HelpOverlay.Attach(_root, "character");
+            GmScreenController.AddTab(_root, "character");
             _scroll = _root.Q<ScrollView>("character-scroll");
             _message = _root.Q<Label>("character-error");
             _dossier = _root.Q<VisualElement>("dossier");
@@ -227,7 +229,7 @@ namespace Safehouse.UI
 
             try
             {
-                session.CreateCharacter(_name, Bio(), Sheet(_arts));
+                session.CreateCharacter(_name, Bio(), Sheet(_arts), profile => StarterCharacter.Equip(profile, Catalog));
                 Say("");
                 ScreenNavigator.Go("gear");
             }
@@ -412,6 +414,12 @@ namespace Safehouse.UI
             stats.Add(Stat("ARTS", $"{_arts.Count} / {Gundog.CreationArts + _extraArts}"));
             stats.Add(Stat("XP", _experience.ToString(), _experience > 0 ? "text-accent" : null));
             _dossier.Add(stats);
+
+            if (current == null)
+            {
+                _dossier.Add(Small("Your first character. Give them a name, then go through the tabs: class and abilities, skills and " +
+                    "arts. CREATE CHARACTER starts the game. They bring a carbine, armor, ammunition and medicine.", "dossier-notice"));
+            }
 
             if (_editing && current != null)
             {

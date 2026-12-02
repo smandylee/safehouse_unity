@@ -39,7 +39,7 @@ namespace Safehouse.Smoke
             var rules = CombatLoader.Load().Rulebook;
             var tag = Guid.NewGuid().ToString("N").Substring(0, 6);
 
-            var gmToken = await Account(server, "gm_" + tag);
+            var gmToken = await Account(server, "gm_" + tag, gm: true);
             var playerToken = await Account(server, "pl_" + tag);
             var gmInbox = new BlockingCollection<JObject>();
             var playerInbox = new BlockingCollection<JObject>();
@@ -157,7 +157,7 @@ namespace Safehouse.Smoke
             Check(Saved(await playerCloud.Get(savePath)).Money == profile.Money, "sitting again cannot swap the sheet");
 
             // a stranger builds a session around someone else's character: gets no save, and cannot settle it
-            var strangerToken = await Account(server, "st_" + tag);
+            var strangerToken = await Account(server, "st_" + tag, gm: true); // even a GM: another GM's table is not theirs
             var strangerInbox = new BlockingCollection<JObject>();
             using (var stranger = await TableClient.Connect(server, strangerToken))
             {
@@ -226,6 +226,101 @@ namespace Safehouse.Smoke
             await gm.Send(TableProtocol.Settle(new TableProtocol.SettleEntry[0]));
             Check(Take(gmInbox).Value<string>("type") == "error", "a settled table cannot be settled twice");
 
+            // ---- GM accounts ----
+            async Task Denied(Func<Task> attempt, System.Net.HttpStatusCode status, string what)
+            {
+                try
+                {
+                    await attempt();
+                    Check(false, what);
+                }
+                catch (CloudException error)
+                {
+                    Check(error.Status == status, $"{what}: {error.Message}");
+                }
+            }
+
+            using var gmCloud = new CloudClient(server, gmToken);
+            using var nobody = new CloudClient(server);
+            Check(await gmCloud.IsGm() && !await playerCloud.IsGm(), "the server knows who is a GM");
+            await player.Send(TableProtocol.Open(GmSession.Create(Guid.NewGuid().ToString("N"), "Mine", 24, 16, 2)));
+            Check(Take(playerInbox).Value<string>("type") == "error", "a player cannot open a table");
+            var victimName = new JObject { ["name"] = "pl_" + tag, ["blocked"] = true, ["uses"] = 5, ["id"] = 1 };
+            foreach (var action in new[] { "state", "invite", "uninvite", "reset", "block", "free" })
+            {
+                var body = action == "state" ? null : victimName;
+                await Denied(() => playerCloud.Gm(action, body), System.Net.HttpStatusCode.Forbidden, $"a player cannot {action}");
+                await Denied(() => nobody.Gm(action, body), System.Net.HttpStatusCode.Unauthorized, $"nobody can {action} without signing in");
+            }
+
+            foreach (var action in new[] { "reset", "block" })
+            {
+                await Denied(() => gmCloud.Gm(action, new JObject { ["name"] = "st_" + tag, ["blocked"] = true }),
+                    System.Net.HttpStatusCode.Forbidden, $"a GM cannot {action} a GM");
+                await Denied(() => gmCloud.Gm(action, new JObject { ["name"] = "GM_" + tag, ["blocked"] = true }),
+                    System.Net.HttpStatusCode.Forbidden, $"or themselves ({action})");
+            }
+
+            await Denied(() => gmCloud.Gm("reset", new JObject { ["name"] = "x' OR '1'='1" }), System.Net.HttpStatusCode.NotFound, "a name is only a name");
+            var gmInvite = (await gmCloud.Gm("state", null))["invites"].OfType<JObject>().First(invite => invite.Value<bool>("gm")).Value<long>("id");
+            await Denied(() => gmCloud.Gm("uninvite", new JObject { ["id"] = gmInvite }), System.Net.HttpStatusCode.NotFound, "a GM's invite is the server's to cancel");
+
+            var made = await gmCloud.Gm("invite", new JObject { ["uses"] = 1 });
+            using var fresh = new CloudClient(server);
+            await fresh.Register("in_" + tag, "smoke-password", made.Value<string>("code"));
+            await fresh.Login("in_" + tag, "smoke-password");
+            Check(!await fresh.IsGm(), "a GM's invite makes a player, never a GM");
+            await Refused(async () => { using var c = new CloudClient(server); await c.Register("i2_" + tag, "smoke-password", made.Value<string>("code")); }, "and only as many as it says");
+            await gmCloud.Gm("invite", new JObject { ["uses"] = 3 });
+            var openInvite = (await gmCloud.Gm("state", null))["invites"].OfType<JObject>().First(invite => !invite.Value<bool>("gm") && invite.Value<int>("uses") == 3);
+            await gmCloud.Gm("uninvite", new JObject { ["id"] = openInvite.Value<long>("id") });
+            Check((await gmCloud.Gm("state", null))["invites"].OfType<JObject>().All(invite => invite.Value<long>("id") != openInvite.Value<long>("id")), "an invite can be cancelled");
+
+            var temporary = (await gmCloud.Gm("reset", new JObject { ["name"] = "in_" + tag })).Value<string>("password");
+            await Denied(() => fresh.List(), System.Net.HttpStatusCode.Unauthorized, "a reset signs them out");
+            await Denied(() => fresh.Login("in_" + tag, "smoke-password"), System.Net.HttpStatusCode.Unauthorized, "the old password is gone");
+            await fresh.Login("in_" + tag, temporary);
+            using var second = new CloudClient(server);
+            await second.Login("in_" + tag, temporary);
+            await Denied(() => fresh.ChangePassword("wrong-one", "another-password"), System.Net.HttpStatusCode.Forbidden, "a change needs the current password");
+            await fresh.ChangePassword(temporary, "another-password");
+            Check((await fresh.List()).Count == 0, "the PC that changed it stays signed in");
+            await Denied(() => second.List(), System.Net.HttpStatusCode.Unauthorized, "the others are signed out");
+
+            await gmCloud.Gm("block", new JObject { ["name"] = "in_" + tag, ["blocked"] = true });
+            await Denied(() => fresh.List(), System.Net.HttpStatusCode.Unauthorized, "a blocked player is out at once");
+            using (var blocked = new CloudClient(server))
+            {
+                await Denied(() => blocked.Login("in_" + tag, "another-password"), System.Net.HttpStatusCode.Unauthorized, "and cannot come back");
+                await gmCloud.Gm("block", new JObject { ["name"] = "in_" + tag, ["blocked"] = false });
+                await blocked.Login("in_" + tag, "another-password");
+                Check((await blocked.List()).Count == 0, "until unblocked");
+            }
+
+            // freeing: the character leaves a live table as it sat down
+            await gm.Send(TableProtocol.Open(GmSession.Create(Guid.NewGuid().ToString("N"), "Second", 24, 16, 2)));
+            gmView = State(gmInbox);
+            while (gmView.Session.Title != "Second")
+            {
+                gmView = State(gmInbox);
+            }
+
+            await player.Send(TableProtocol.Join(gmView.Code));
+            State(playerInbox);
+            var now = Saved(await playerCloud.Get(savePath));
+            await player.Send(TableProtocol.Sit(now));
+            playerView = State(playerInbox);
+            Check(playerView.Own.Count == 1 && Saved(await playerCloud.Get(savePath)).Status == CharacterSheet.AtTable, "the character sits at another table");
+            Check((await gmCloud.Gm("free", new JObject { ["name"] = "pl_" + tag })).Value<int>("freed") == 1, "a GM frees it");
+            playerView = State(playerInbox);
+            Check(playerView.Own.Count == 0 && Saved(await playerCloud.Get(savePath)).Status == CharacterSheet.Active, "it is off the board and unlocked");
+            var at = (await gmCloud.Gm("state", null))["audit"][0].Value<string>("at");
+            Check(Math.Abs((DateTimeOffset.UtcNow - DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal)).TotalMinutes) < 5, "times keep their time zone");
+            var record = (await gmCloud.Gm("state", null))["audit"].ToString();
+            Check(record.Contains("freed 1") && record.Contains("reset the password of in_" + tag) && !record.Contains(temporary)
+                && !record.Contains(made.Value<string>("code")), "the record says what was done, and no secrets");
+
             Console.WriteLine(_failures == 0 ? "ALL GOOD" : $"{_failures} FAILED");
             return _failures == 0 ? 0 : 1;
         }
@@ -241,7 +336,7 @@ namespace Safehouse.Smoke
             _wait = TimeSpan.FromMinutes(5);
             var rules = CombatLoader.Load().Rulebook;
             var inbox = new BlockingCollection<JObject>();
-            using var client = await TableClient.Connect(server, await Account(server, args[0] + "_" + Guid.NewGuid().ToString("N").Substring(0, 6)));
+            using var client = await TableClient.Connect(server, await Account(server, args[0] + "_" + Guid.NewGuid().ToString("N").Substring(0, 6), gm: args[0] == "host"));
             client.Received += inbox.Add;
             if (args[0] == "join")
             {
@@ -284,11 +379,11 @@ namespace Safehouse.Smoke
             return 0;
         }
 
-        private static async Task<string> Account(string server, string name)
+        private static async Task<string> Account(string server, string name, bool gm = false)
         {
             using var client = new CloudClient(server);
             await client.Check();
-            await client.Register(name, "smoke-password", Environment.GetEnvironmentVariable("SAFEHOUSE_INVITE"));
+            await client.Register(name, "smoke-password", Environment.GetEnvironmentVariable(gm ? "SAFEHOUSE_GM_INVITE" : "SAFEHOUSE_INVITE"));
             await client.Login(name, "smoke-password");
             return client.Token;
         }

@@ -243,36 +243,6 @@ namespace Safehouse.Tests
         }
 
         [Test]
-        public void SavesFromBeforeTheRenameAreCopiedOnceAndLeftAlone()
-        {
-            var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "safehouse-adopt-" + System.Guid.NewGuid().ToString("N"));
-            var old = System.IO.Path.Combine(root, "old");
-            var now = System.IO.Path.Combine(root, "now");
-            try
-            {
-                ProfileRepository.AdoptOldFolder(old, now);
-                Assert.IsFalse(System.IO.Directory.Exists(now), "nothing to copy");
-                System.IO.Directory.CreateDirectory(System.IO.Path.Combine(old, "saves"));
-                System.IO.File.WriteAllText(System.IO.Path.Combine(old, "saves", "a.json"), "one");
-                System.IO.File.WriteAllText(System.IO.Path.Combine(old, ".safehouse.lock"), "");
-                ProfileRepository.AdoptOldFolder(old, now);
-                Assert.AreEqual("one", System.IO.File.ReadAllText(System.IO.Path.Combine(now, "saves", "a.json")));
-                Assert.IsFalse(System.IO.File.Exists(System.IO.Path.Combine(now, ".safehouse.lock")));
-                System.IO.File.WriteAllText(System.IO.Path.Combine(old, "saves", "a.json"), "two");
-                ProfileRepository.AdoptOldFolder(old, now);
-                Assert.AreEqual("one", System.IO.File.ReadAllText(System.IO.Path.Combine(now, "saves", "a.json")), "only once");
-                Assert.AreEqual("two", System.IO.File.ReadAllText(System.IO.Path.Combine(old, "saves", "a.json")));
-            }
-            finally
-            {
-                if (System.IO.Directory.Exists(root))
-                {
-                    System.IO.Directory.Delete(root, true);
-                }
-            }
-        }
-
-        [Test]
         public void FuelBurnsOnlyWhileTheGameIsOpen()
         {
             var startTime = 1000.0;

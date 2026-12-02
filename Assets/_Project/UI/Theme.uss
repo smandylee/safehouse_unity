@@ -758,6 +758,19 @@
 
 /* ==== shared game chrome (Tarkov-style pass) ==== */
 
+/* ---- title ---- */
+.title-name { font-size: 64px; letter-spacing: 18px; color: rgb(192, 178, 132); margin-bottom: 28px; -unity-font-definition: url("Fonts/Oswald/Oswald-SemiBold.ttf"); }
+.title-panel { width: 460px; padding: 26px 30px; background-color: rgb(21, 21, 19); border-width: 1px; border-color: rgb(58, 57, 51); }
+.title-heading { font-size: 16px; letter-spacing: 3px; color: rgb(212, 208, 190); margin-bottom: 14px; }
+.title-player { font-size: 26px; color: rgb(192, 178, 132); margin-bottom: 14px; }
+.title-note { font-size: 13px; color: rgb(150, 146, 130); white-space: normal; margin-bottom: 8px; }
+.title-field { margin: 2px 0 8px 0; }
+.title-button { height: 38px; margin: 8px 0 0 0; font-size: 13px; }
+.title-message { font-size: 13px; color: rgb(150, 146, 130); white-space: normal; min-height: 20px; margin-top: 10px; }
+.title-message.text-danger { color: rgb(206, 84, 66); }
+
+.gm-name { font-size: 16px; color: rgb(226, 222, 204); }
+
 /* ---- help ---- */
 .help-nav {
     width: 26px;

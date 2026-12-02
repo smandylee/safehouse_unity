@@ -34,6 +34,7 @@ namespace Safehouse.UI
             _root = GetComponent<UIDocument>().rootVisualElement;
             Chrome.Backdrop.Apply(_root);
             HelpOverlay.Attach(_root, "scavenge");
+            GmScreenController.AddTab(_root, "scavenge");
             _main = _root.Q("scavenge-main");
             _detail = _root.Q("scavenge-detail");
             _log = _root.Q<Label>("scavenge-log");

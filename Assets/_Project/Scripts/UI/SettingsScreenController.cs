@@ -24,10 +24,8 @@ namespace Safehouse.UI
         private Label _labelStatus;
 
         private VisualElement _cloud;
-        private string _server = "skysafehouse.duckdns.org";
-        private string _name = "";
-        private string _password = "";
-        private string _invite = "";
+        private bool _leaving;
+        private bool _left;
         private string _cloudMessage = "";
         private bool _cloudBad;
         private bool _busy;
@@ -41,6 +39,7 @@ namespace Safehouse.UI
             _root = GetComponent<UIDocument>().rootVisualElement;
             Chrome.Backdrop.Apply(_root);
             HelpOverlay.Attach(_root, "settings");
+            GmScreenController.AddTab(_root, "settings");
             _root.style.alignItems = Align.Center;
             _root.style.justifyContent = Justify.Center;
 
@@ -80,12 +79,14 @@ namespace Safehouse.UI
             _labelDataFolder.GetFirstAncestorOfType<FacetedPanel>().parent.Add(panel);
 
             ScreenNavigator.Register("settings", Show, Hide);
+            Application.wantsToQuit += WantsToQuit;
             Hide();
         }
 
         private void OnDisable()
         {
             ScreenNavigator.Unregister("settings");
+            Application.wantsToQuit -= WantsToQuit;
         }
 
         public void Show()
@@ -129,7 +130,7 @@ namespace Safehouse.UI
             _cloud.Clear();
             _cloud.Add(Text("CLOUD SAVE", "text-section"));
             _cloud.Add(Note("Keep your characters, stash and hideout on a Safehouse server, to play on another PC and to " +
-                "bring them to GM sessions. Play still works without the server; it catches up on the next sync."));
+                "bring them to GM sessions. They sync by themselves, and once more when you leave the game."));
 
             var folder = DataFolder;
             if (folder == null)
@@ -153,6 +154,7 @@ namespace Safehouse.UI
                 row.Add(Button("SIGN OUT", () => _ = SignOut()));
                 card.Add(row);
                 _cloud.Add(card);
+                _cloud.Add(PasswordCard());
 
                 if (_lastReport != null && _lastReport.Conflicts.Count > 0)
                 {
@@ -175,20 +177,11 @@ namespace Safehouse.UI
             else
             {
                 var card = Card();
-                card.Add(Text("SERVER", "text-label"));
-                card.Add(Field(link.Server == null ? _server : link.Server.TrimEnd('/'), value => _server = value));
-                card.Add(Text("NAME", "text-label"));
-                card.Add(Field(_name.Length == 0 ? link.Player ?? "" : _name, value => _name = value));
-                card.Add(Text("PASSWORD", "text-label"));
-                card.Add(Field("", value => _password = value, password: true));
-                card.Add(Text("INVITE CODE  ·  only to create an account", "text-label"));
-                card.Add(Field(_invite, value => _invite = value));
+                card.Add(Text("OFFLINE", "text-label"));
+                card.Add(Note(link.Player == null ? "No account is in use." : $"{link.Player} is not signed in, so nothing is synced."));
                 var row = Row();
-                row.Add(Button("SIGN IN", () => _ = SignIn(register: false), primary: true));
-                row.Add(Button("CREATE ACCOUNT", () => _ = SignIn(register: true)));
+                row.Add(Button("TO THE TITLE SCREEN", ToTitle, primary: true));
                 card.Add(row);
-                card.Add(Note("The first sign-in on a PC that already has its own saves may find files on both sides; " +
-                    "you will be asked which to keep."));
                 _cloud.Add(card);
             }
 
@@ -214,40 +207,47 @@ namespace Safehouse.UI
             return match != null ? $"Character {match.DisplayName}" : path;
         }
 
-        private async Task SignIn(bool register)
+        private VisualElement PasswordCard()
+        {
+            var card = Card();
+            card.Add(Text("CHANGE PASSWORD", "text-label"));
+            var fields = new[] { "Current password", "New password (at least 8 characters)", "New password again" }.Select(caption =>
+            {
+                card.Add(Note(caption));
+                var field = new TextField { isPasswordField = true, maxLength = 128 };
+                field.AddToClassList("sheet-input");
+                card.Add(field);
+                return field;
+            }).ToArray();
+            card.Add(Button("CHANGE", () => _ = ChangePassword(fields[0].value, fields[1].value, fields[2].value)));
+            return card;
+        }
+
+        private async Task ChangePassword(string old, string password, string again)
         {
             if (_busy)
             {
                 return;
             }
 
-            var folder = DataFolder;
-            var name = (_name ?? "").Trim();
-            var password = _password ?? "";
-            var server = _server; // drawing the panel again puts the remembered address back in the field
-            var invite = _invite;
-            Busy("Connecting…");
+            if (password != again)
+            {
+                Done("The two new passwords are not the same.", bad: true);
+                return;
+            }
+
+            var link = CloudLink.Load(DataFolder);
+            Busy("Changing the password…");
             try
             {
-                using (var client = new CloudClient(server))
+                using (var client = new CloudClient(link.Server, link.Token))
                 {
-                    await client.Check();
-                    if (register)
-                    {
-                        await client.Register(name, password, invite);
-                    }
-
-                    var player = await client.Login(name, password);
-                    var link = CloudLink.Load(folder);
-                    link.Attach(client.Server, player, client.Token);
-                    link.Save(folder);
+                    await client.ChangePassword(old, password);
                 }
 
-                _password = "";
-                _busy = false;
-                await Sync(ConflictChoice.Ask);
+                Done("The password is changed. Other PCs are signed out.");
             }
-            catch (Exception error) when (error is CloudException || error is StorageException || error is Newtonsoft.Json.JsonException)
+            catch (CloudException error)
             {
                 Done(error.Message, bad: true);
             }
@@ -255,24 +255,57 @@ namespace Safehouse.UI
 
         private async Task SignOut()
         {
-            var folder = DataFolder;
-            var link = CloudLink.Load(folder);
-            try
+            if (_busy)
             {
-                using (var client = new CloudClient(link.Server, link.Token))
-                {
-                    await client.Logout();
-                }
-            }
-            catch (CloudException)
-            {
-                // signing out here still works when the server cannot be reached
+                return;
             }
 
-            link.Token = null;
-            link.Save(folder);
-            _lastReport = null;
-            Done("Signed out. This PC keeps its saves.");
+            await Sync(ConflictChoice.Ask);
+            if (_lastReport != null && _lastReport.Conflicts.Count + _lastReport.Problems.Count > 0)
+            {
+                return; // what is wrong is on the screen; leaving now could lose track of it
+            }
+
+            if (GameAccount.Current != null)
+            {
+                await GameAccount.Current.SignOut();
+            }
+
+            ToTitle();
+        }
+
+        private void ToTitle()
+        {
+            if (this != null)
+            {
+                UnityEngine.SceneManagement.SceneManager.LoadScene(TitleScreenController.SceneName);
+            }
+        }
+
+        /// <summary>The window is closing: hold it for the last sync, but not for long.</summary>
+        private bool WantsToQuit()
+        {
+            var folder = DataFolder;
+            if (_left || folder == null || !CloudLink.Load(folder).SignedIn)
+            {
+                return true;
+            }
+
+            if (!_leaving)
+            {
+                _leaving = true;
+                _ = LastSync();
+            }
+
+            return false;
+        }
+
+        private async Task LastSync()
+        {
+            ScreenNavigator.Go("settings");
+            await Task.WhenAny(Sync(ConflictChoice.Ask), Task.Delay(8000));
+            _left = true;
+            Application.Quit();
         }
 
         private async Task Sync(ConflictChoice choice, bool quiet = false)
@@ -381,17 +414,6 @@ namespace Safehouse.UI
             row.style.flexDirection = FlexDirection.Row;
             row.style.marginTop = 8;
             return row;
-        }
-
-        private static TextField Field(string value, Action<string> changed, bool password = false)
-        {
-            var field = new TextField { value = value, isPasswordField = password, maxLength = 128 };
-            field.AddToClassList("sheet-input");
-            field.style.marginTop = 2;
-            field.style.marginBottom = 6;
-            changed(value);
-            field.RegisterValueChangedCallback(change => changed(change.newValue));
-            return field;
         }
 
         private static Button Button(string text, Action action, bool primary = false)

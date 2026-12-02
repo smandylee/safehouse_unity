@@ -35,6 +35,12 @@ namespace Safehouse.Data
         public Account Account { get; private set; }
         public Profile Profile { get; private set; }
 
+        /// <summary>
+        /// True on an account that has no characters yet: <see cref="Profile"/> is a stand-in that is never saved and
+        /// cannot be changed, until <see cref="CreateCharacter"/> makes someone.
+        /// </summary>
+        public bool Pending { get; private set; }
+
         /// <summary>False when nothing is being written: the changes exist only until the game closes.</summary>
         public bool Saves => Repository != null;
 
@@ -71,7 +77,12 @@ namespace Safehouse.Data
                 }
 
                 var chosen = profiles.FirstOrDefault(profile => profile.ProfileId == preferredId) ?? profiles.FirstOrDefault();
-                if (chosen == null)
+                var pending = chosen == null && firstCharacter == null;
+                if (pending)
+                {
+                    chosen = Profile.CreateNew(Guid.NewGuid().ToString("N"), "Nobody");
+                }
+                else if (chosen == null)
                 {
                     chosen = firstCharacter();
                     chosen = HideoutRules.EnsureRoomStashSize(HideoutLoader.Load(), chosen);
@@ -93,7 +104,7 @@ namespace Safehouse.Data
                     }
                 }
 
-                var session = new CharacterSession(repository, accountRepository, account, chosen, folderLock);
+                var session = new CharacterSession(repository, accountRepository, account, chosen, folderLock) { Pending = pending };
                 session.Tick(now);
                 return session;
             }
@@ -176,6 +187,11 @@ namespace Safehouse.Data
         /// <summary>Saves the candidate and makes it the current profile. Throws, changing nothing, if it cannot be saved.</summary>
         public void Commit(Profile candidate)
         {
+            if (Pending)
+            {
+                throw new StorageException("Create a character first.");
+            }
+
             if (candidate.ProfileId != Profile.ProfileId)
             {
                 throw new StorageException("A change can only be committed to the character that is open.");
@@ -195,7 +211,7 @@ namespace Safehouse.Data
         /// <summary>Reads the open character and the account back from disk after another writer, such as an expedition, changed them.</summary>
         public void Reload(ICollection<string> notices = null)
         {
-            if (Repository == null)
+            if (Repository == null || Pending)
             {
                 return;
             }
@@ -211,7 +227,8 @@ namespace Safehouse.Data
         /// Saves a new character with the given Gundog sheet, adds them to the account, and opens them.
         /// The current character is left as it was if the save fails.
         /// </summary>
-        public Profile CreateCharacter(string displayName, IReadOnlyDictionary<string, string> bio, GundogSheet sheet)
+        public Profile CreateCharacter(string displayName, IReadOnlyDictionary<string, string> bio, GundogSheet sheet,
+            Func<Profile, Profile> firstKit = null)
         {
             if (Repository == null)
             {
@@ -225,6 +242,11 @@ namespace Safehouse.Data
 
             var profile = HideoutRules.EnsureRoomStashSize(HideoutLoader.Load(),
                 Profile.CreateNew(Guid.NewGuid().ToString("N"), displayName, bio: bio, gundog: sheet));
+            if (Pending && firstKit != null)
+            {
+                profile = firstKit(profile);
+            }
+
             Repository.Save(profile);
             if (!Account.CharacterOrder.Contains(profile.ProfileId))
             {
@@ -234,6 +256,7 @@ namespace Safehouse.Data
             }
 
             Profile = profile;
+            Pending = false;
             return profile;
         }
 
@@ -267,6 +290,7 @@ namespace Safehouse.Data
             }
 
             Profile = Repository.Load(profileId, notices);
+            Pending = false;
         }
 
         /// <summary>The characters that can be opened, by name.</summary>

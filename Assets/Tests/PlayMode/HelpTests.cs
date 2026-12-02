@@ -17,7 +17,7 @@ namespace Safehouse.Tests
     /// <summary>The ? buttons and what they open.</summary>
     public sealed class HelpTests
     {
-        private static readonly string[] Screens = { "character", "gear", "hideout", "traders", "scavenge", "quests", "session", "settings" };
+        private static readonly string[] Screens = { "character", "gear", "hideout", "traders", "scavenge", "quests", "session", "settings", "gm" };
 
         private GameObject _host;
 

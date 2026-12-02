@@ -52,7 +52,7 @@ namespace Safehouse.UI
             public VisualElement Art;   // the item's icon filling the card, when it has one; else null
         }
 
-        private const string LastCharacterKey = "Safehouse.LastCharacter";
+        private static string LastCharacterKey => ProfileRepository.PrefsKey("Safehouse.LastCharacter");
 
         /// <summary>Where characters are saved instead of the game's own folder. For tests.</summary>
         public static string DataFolderOverride { get; set; }
@@ -100,6 +100,7 @@ namespace Safehouse.UI
             _root = GetComponent<UIDocument>().rootVisualElement;
             Chrome.Backdrop.Apply(_root);
             HelpOverlay.Attach(_root, "gear");
+            GmScreenController.AddTab(_root, "gear");
 
             // The panel scales the 1440x900 design to fit the window but keeps its proportions, so
             // a window of a different aspect ratio leaves a strip of empty space on one axis.
@@ -172,6 +173,7 @@ namespace Safehouse.UI
             if (Current == this)
             {
                 Current = null;
+                ScreenNavigator.Allowed = null;
             }
 
             ScreenNavigator.Unregister("gear");
@@ -203,22 +205,15 @@ namespace Safehouse.UI
 
         private void OpenSession()
         {
-            var first = false;
             var notices = new List<string>();
-            var folder = DataFolderOverride ?? ProfileRepository.DefaultFolder;
+            var playing = DataFolderOverride == null ? GameAccount.Current : null;
+            // without an account (the editor's play button on this scene) the plain save folder is used
+            var folder = DataFolderOverride ?? playing?.Folder ?? ProfileRepository.DefaultFolder;
             var preferred = DataFolderOverride == null ? PlayerPrefs.GetString(LastCharacterKey, null) : null;
             try
             {
-                if (DataFolderOverride == null)
-                {
-                    ProfileRepository.AdoptOldFolder();
-                }
-
-                _session = CharacterSession.Open(_catalog, folder, () =>
-                {
-                    first = true;
-                    return FirstCharacter(_catalog);
-                }, preferred, notices);
+                _session = CharacterSession.Open(_catalog, folder,
+                    playing != null ? (Func<Profile>)null : () => FirstCharacter(_catalog), preferred, notices);
             }
             catch (StorageException error)
             {
@@ -233,9 +228,15 @@ namespace Safehouse.UI
             {
                 ShowMessage(string.Join("\n", notices));
             }
-            else if (first && DataFolderOverride == null)
+        }
+
+        /// <summary>An account without a character starts by making one; nothing else can be opened until then.</summary>
+        private void Start()
+        {
+            ScreenNavigator.Allowed = name => _session == null || !_session.Pending || name == "character" || name == "settings" || name == "gm";
+            if (_session != null && _session.Pending)
             {
-                ShowMessage("Welcome. Name your recruit and choose a class on CHARACTER, then DEPLOY on your first trip.");
+                ScreenNavigator.Go("character");
             }
         }
 
@@ -270,7 +271,7 @@ namespace Safehouse.UI
 
             _labelCharacter.text = profile.DisplayName.ToUpperInvariant()
                 + (profile.Status == CharacterSheet.Active ? "" : " · " + profile.Status.Replace('_', ' ').ToUpperInvariant());
-            if (_session.Saves && DataFolderOverride == null)
+            if (_session.Saves && !_session.Pending && DataFolderOverride == null)
             {
                 PlayerPrefs.SetString(LastCharacterKey, profile.ProfileId); // reopen this one next time
             }
@@ -336,6 +337,11 @@ namespace Safehouse.UI
                 if (!_session.Repository.Exists(_session.Profile.ProfileId))
                 {
                     var first = _session.Characters(notices).FirstOrDefault();
+                    if (first == null && _session.Pending)
+                    {
+                        return null;
+                    }
+
                     if (first == null)
                     {
                         return "No characters are left in this data folder.";

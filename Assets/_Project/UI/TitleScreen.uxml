@@ -1,0 +1,9 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:Style src="Theme.uss" />
+    <!-- The first screen: signing in. Its contents are built by TitleScreenController. -->
+    <ui:VisualElement name="title-root" class="gear-root" style="flex-direction: column; align-items: center; justify-content: center;">
+        <ui:Label text="SAFEHOUSE" class="title-name" />
+        <ui:VisualElement name="title-panel" class="title-panel" />
+        <ui:Label name="title-version" text="" class="text-muted" style="position: absolute; left: 24px; bottom: 16px; font-size: 11px;" />
+    </ui:VisualElement>
+</ui:UXML>

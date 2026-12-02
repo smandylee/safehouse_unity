@@ -178,8 +178,46 @@ namespace Safehouse.Editor
             sessionHost.AddComponent<SessionScreenController>();
 
             EditorSceneManager.SaveScene(scene, ScenePath);
+            AddGm();
             AssetDatabase.SaveAssets();
             Debug.Log($"GearSceneBuilder: wrote {ScenePath} and {PanelSettingsPath}.");
+        }
+
+        /// <summary>Adds the GM screen to the game scene, if it is not there yet.</summary>
+        [MenuItem("Safehouse/Add GM Screen")]
+        public static void AddGm()
+        {
+            var scene = EditorSceneManager.OpenScene(ScenePath);
+            if (Object.FindFirstObjectByType<GmScreenController>() == null)
+            {
+                var host = new GameObject("GmScreen");
+                var document = host.AddComponent<UIDocument>();
+                document.panelSettings = AssetDatabase.LoadAssetAtPath<PanelSettings>(PanelSettingsPath);
+                document.visualTreeAsset = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(UiFolder + "/GmScreen.uxml");
+                host.AddComponent<GmScreenController>();
+                EditorSceneManager.SaveScene(scene);
+                Debug.Log("GearSceneBuilder: added the GM screen " + (document.visualTreeAsset != null));
+            }
+        }
+
+        /// <summary>The title screen's scene, the first one the game loads.</summary>
+        [MenuItem("Safehouse/Build Title Scene")]
+        public static void BuildTitle()
+        {
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var camera = new GameObject("UI Camera (renders nothing)").AddComponent<Camera>();
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = new Color(0.043f, 0.051f, 0.047f);
+            camera.cullingMask = 0;
+            var host = new GameObject("TitleScreen");
+            var document = host.AddComponent<UIDocument>();
+            document.panelSettings = AssetDatabase.LoadAssetAtPath<PanelSettings>(PanelSettingsPath);
+            document.visualTreeAsset = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(UiFolder + "/TitleScreen.uxml");
+            host.AddComponent<TitleScreenController>();
+            EditorSceneManager.SaveScene(scene, ReleaseBuild.TitleScene);
+            EditorBuildSettings.scenes = ReleaseBuild.Scenes;
+            AssetDatabase.SaveAssets();
+            Debug.Log("GearSceneBuilder: wrote " + ReleaseBuild.TitleScene + " " + (document.visualTreeAsset != null && document.panelSettings != null));
         }
 
         /// <summary>

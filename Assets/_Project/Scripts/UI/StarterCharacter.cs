@@ -31,11 +31,16 @@ namespace Safehouse.UI
 
         public static Profile Build(IReadOnlyDictionary<string, ItemDefinition> catalog)
         {
+            return Equip(Profile.CreateNew(Guid.NewGuid().ToString("N"), Name), catalog);
+        }
+
+        /// <summary>Gives a character the gear an account's first one starts with.</summary>
+        public static Profile Equip(Profile profile, IReadOnlyDictionary<string, ItemDefinition> catalog)
+        {
             string NewId() => Guid.NewGuid().ToString("N");
             StashGrid Fill(StashGrid grid, IEnumerable<string> items) =>
                 items.Aggregate(grid, (current, itemId) => InventoryRules.AddItems(current, catalog, itemId, 1));
 
-            var profile = Profile.CreateNew(NewId(), Name);
             return profile.With(stash: Fill(profile.Stash, Stash), rig: Fill(profile.Rig, Rig),
                 loadout: new Loadout(Worn.Select(entry => EquippedItem.Create(entry.Slot, NewId(), entry.ItemId))));
         }

@@ -119,6 +119,29 @@ namespace Safehouse.Data
             }
         }
 
+        /// <summary>Whether the signed-in account is a GM's. A server from before GM accounts has none.</summary>
+        public async Task<bool> IsGm()
+        {
+            var answer = await Send(HttpMethod.Get, "api/me", allowed: HttpStatusCode.NotFound);
+            return answer.StatusCode != HttpStatusCode.NotFound && JObject.Parse(await Text(answer)).Value<bool>("gm");
+        }
+
+        public Task ChangePassword(string old, string password) =>
+            Send(HttpMethod.Post, "api/password", Json(new JObject { ["old"] = old ?? "", ["new"] = password ?? "" }));
+
+        /// <summary>A GM request: asks (no body) or does something. The server refuses it from anyone but a GM.</summary>
+        public async Task<JObject> Gm(string action, JObject body)
+        {
+            var text = await Text(await Send(body == null ? HttpMethod.Get : HttpMethod.Post, "api/gm/" + action, body == null ? null : Json(body)));
+            // times stay the text the server sent: read as dates they would lose their time zone
+            using (var reader = new JsonTextReader(new StringReader(text)) { DateParseHandling = DateParseHandling.None })
+            {
+                return JObject.Load(reader);
+            }
+        }
+
+        private static HttpContent Json(JObject body) => new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json");
+
         public async Task<IReadOnlyList<RemoteFile>> List()
         {
             var files = JArray.Parse(await Text(await Send(HttpMethod.Get, "api/files")));
@@ -198,6 +221,9 @@ namespace Safehouse.Data
         public string Player { get; set; }
         public string Token { get; set; }
         public double LastSync { get; set; }
+
+        /// <summary>Whether the server said this is a GM's account. Only decides what is shown.</summary>
+        public bool Gm { get; set; }
         public Dictionary<string, SyncedFile> Files { get; } = new Dictionary<string, SyncedFile>();
 
         public bool SignedIn => !string.IsNullOrEmpty(Token);
@@ -218,6 +244,7 @@ namespace Safehouse.Data
                 link.Player = json.Value<string>("player");
                 link.Token = json.Value<string>("token");
                 link.LastSync = json.Value<double?>("last_sync") ?? 0;
+                link.Gm = json.Value<bool?>("gm") ?? false;
                 if (json["files"] is JObject files)
                 {
                     foreach (var file in files.Properties())
@@ -249,6 +276,7 @@ namespace Safehouse.Data
                 ["player"] = Player,
                 ["token"] = Token,
                 ["last_sync"] = LastSync,
+                ["gm"] = Gm,
                 ["files"] = files,
             };
             AtomicFile.Write(Path.Combine(dataFolder, FileName), new UTF8Encoding(false).GetBytes(json.ToString(Formatting.Indented) + "\n"));

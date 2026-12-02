@@ -30,7 +30,7 @@ namespace Safehouse.Server
     ///   PUT    /api/files/{path}?base=N         bytes → { revision }, 409 { revision } if N is not current
     ///   DELETE /api/files/{path}?base=N         → { revision }, 409 likewise
     ///   GET    /api/table                       WebSocket: the live GM table (TableProtocol)
-    /// Every /api/files call needs "Authorization: Bearer {token}".
+    /// and for GM accounts the /api/gm calls (see Admin). Every /api/files call needs "Authorization: Bearer {token}".
     /// </summary>
     public static class Program
     {
@@ -44,30 +44,23 @@ namespace Safehouse.Server
             builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = CloudProtocol.MaxBytes + 1024);
             var database = builder.Configuration["Database"] ?? "safehouse.db";
             var store = new Store(Path.GetFullPath(database, builder.Environment.ContentRootPath));
-            if (args.Length > 0 && args[0] == "invite")
+            if (Admin.Command(args, store))
             {
-                var uses = args.Length > 1 && int.TryParse(args[1], out var count) ? Math.Clamp(count, 1, 100) : 1;
-                Console.WriteLine($"Invite code for {uses} account(s), shown only now: {store.Invite(uses)}");
                 return;
             }
 
-            if (args.Length > 1 && args[0] == "release")
-            {
-                Console.WriteLine($"Released {TableHub.Release(store, args[1])} character(s). Run this with the server stopped.");
-                return;
-            }
-
+            var perMinute = int.TryParse(builder.Configuration["AccountsPerMinute"], out var limit) && limit > 0 ? limit : 10;
             var open = builder.Configuration["OpenRegistration"] == "true";
             builder.Services.AddSingleton(store);
             // Behind the HTTPS proxy on this machine the caller is in X-Forwarded-For (trusted from loopback only).
             builder.Services.Configure<ForwardedHeadersOptions>(options => options.ForwardedHeaders = ForwardedHeaders.XForwardedFor);
-            // Signing in hashes a password, which is slow on purpose: ten tries a minute per address, in or up.
+            // Signing in hashes a password, which is slow on purpose: ten tries a minute per address unless set otherwise, in or up.
             builder.Services.AddRateLimiter(options =>
             {
                 options.RejectionStatusCode = 429;
                 options.AddPolicy("accounts", context => RateLimitPartition.GetFixedWindowLimiter(
                     context.Connection.RemoteIpAddress?.ToString() ?? "?",
-                    _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit = perMinute, Window = TimeSpan.FromMinutes(1) }));
             });
             var catalog = CatalogLoader.Load();
             var tables = new TableHub(store, GearLoader.Load(catalog), CombatLoader.Load().Rulebook, catalog);
@@ -78,6 +71,8 @@ namespace Safehouse.Server
             app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
 
             app.MapGet("/api/health", () => Results.Json(new { protocol = CloudProtocol.Version, server = "safehouse" }));
+
+            Admin.Map(app, store, tables);
 
             app.MapPost("/api/register", async (HttpRequest request) =>
             {
@@ -261,9 +256,9 @@ namespace Safehouse.Server
         private static IResult Written((bool Written, long Revision) result) =>
             Results.Json(new { revision = result.Revision }, statusCode: result.Written ? 200 : 409);
 
-        private static IResult Problem(int status, string message) => Results.Json(new { error = message }, statusCode: status);
+        internal static IResult Problem(int status, string message) => Results.Json(new { error = message }, statusCode: status);
 
-        private static string Bearer(HttpRequest request)
+        internal static string Bearer(HttpRequest request)
         {
             var header = request.Headers.Authorization.ToString();
             return header.StartsWith("Bearer ", StringComparison.Ordinal) ? header.Substring(7).Trim() : null;

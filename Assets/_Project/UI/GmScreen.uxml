@@ -1,0 +1,37 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:sh="Safehouse.UI.Chrome">
+    <ui:Style src="Theme.uss" />
+
+    <!-- The GM screen: running the server's accounts. Only GM accounts see its tab; the server checks every request. -->
+    <ui:VisualElement name="gm-root" class="gear-root" style="flex-direction: column;">
+        <ui:VisualElement class="bar bar-top">
+            <ui:VisualElement style="flex-direction: row; align-items: center; margin-right: 22px;">
+                <ui:Label text="SAFEHOUSE" class="text-heading" />
+            </ui:VisualElement>
+            <ui:Button text="CHARACTER" name="navtab-character" class="navtab" />
+            <ui:Button text="GEAR" name="navtab-gear" class="navtab" />
+            <ui:Button text="HIDEOUT" name="navtab-hideout" class="navtab" />
+            <ui:Button text="TRADERS" name="navtab-traders" class="navtab" />
+            <ui:Button text="SCAVENGE" name="navtab-scavenge" class="navtab" />
+            <ui:Button text="QUESTS" name="navtab-quests" class="navtab" />
+            <ui:Button text="SESSION" name="navtab-session" class="navtab" />
+            <ui:VisualElement style="flex-grow: 1;" />
+            <ui:Button text="SETTINGS" name="navtab-settings" class="navtab" />
+        </ui:VisualElement>
+
+        <ui:VisualElement style="flex-grow: 1; flex-direction: row; padding: 14px 24px; min-height: 0;">
+            <sh:FacetedPanel style="width: 360px; flex-shrink: 0; flex-direction: column; padding: 14px; margin-right: 16px;">
+                <ui:Label text="INVITES" class="text-section" style="margin-bottom: 10px;" />
+                <ui:ScrollView name="gm-invites" style="flex-grow: 1;" />
+                <ui:Label name="gm-message" text="" class="title-message" style="flex-shrink: 0;" />
+            </sh:FacetedPanel>
+            <sh:FacetedPanel style="flex-grow: 1; flex-direction: column; padding: 14px; margin-right: 16px; min-height: 0;">
+                <ui:Label text="PLAYERS" class="text-section" style="margin-bottom: 10px;" />
+                <ui:ScrollView name="gm-players" style="flex-grow: 1;" />
+            </sh:FacetedPanel>
+            <sh:FacetedPanel style="width: 330px; flex-shrink: 0; flex-direction: column; padding: 14px; min-height: 0;">
+                <ui:Label text="RECORD" class="text-section" style="margin-bottom: 10px;" />
+                <ui:ScrollView name="gm-record" style="flex-grow: 1;" />
+            </sh:FacetedPanel>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

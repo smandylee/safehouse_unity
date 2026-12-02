@@ -56,7 +56,25 @@ CREATE TABLE IF NOT EXISTS seats (
     prior TEXT NOT NULL,
     PRIMARY KEY (owner, profile_id));
 CREATE TABLE IF NOT EXISTS invites (hash BLOB PRIMARY KEY, uses INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, at TEXT NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL);
 INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', '1');");
+            Column(db, "users", "gm");
+            Column(db, "users", "blocked");
+            Column(db, "invites", "gm");
+        }
+
+        /// <summary>Adds a 0/1 column a database from before it does not have yet.</summary>
+        private static void Column(SqliteConnection db, string table, string name)
+        {
+            using (var read = Command(db, $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = $n", ("$n", name)))
+            {
+                if ((long)read.ExecuteScalar() > 0)
+                {
+                    return;
+                }
+            }
+
+            Run(db, $"ALTER TABLE {table} ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0");
         }
 
         private SqliteConnection Open()
@@ -98,10 +116,18 @@ INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', '1');");
         {
             using var db = Open();
             using var transaction = db.BeginTransaction(deferred: false);
-            if (!open)
+            var hash = TokenHash((invite ?? "").Trim().ToUpperInvariant());
+            long gm = 0;
+            using (var rank = Command(db, "SELECT gm FROM invites WHERE hash = $h AND uses > 0", ("$h", hash)))
+            {
+                rank.Transaction = transaction;
+                gm = rank.ExecuteScalar() as long? ?? 0;
+            }
+
+            if (!open || gm != 0)
             {
                 using var spend = Command(db, "UPDATE invites SET uses = uses - 1 WHERE hash = $h AND uses > 0",
-                    ("$h", TokenHash((invite ?? "").Trim().ToUpperInvariant())));
+                    ("$h", hash));
                 spend.Transaction = transaction;
                 if (spend.ExecuteNonQuery() != 1)
                 {
@@ -112,8 +138,8 @@ INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', '1');");
             var salt = RandomNumberGenerator.GetBytes(16);
             try
             {
-                using var insert = Command(db, "INSERT INTO users (name, password_hash, salt, iterations, created) VALUES ($n, $h, $s, $i, $c)",
-                    ("$n", name), ("$h", Derive(password, salt, Iterations)), ("$s", salt), ("$i", Iterations), ("$c", Now));
+                using var insert = Command(db, "INSERT INTO users (name, password_hash, salt, iterations, created, gm) VALUES ($n, $h, $s, $i, $c, $g)",
+                    ("$n", name), ("$h", Derive(password, salt, Iterations)), ("$s", salt), ("$i", Iterations), ("$c", Now), ("$g", gm));
                 insert.Transaction = transaction;
                 insert.ExecuteNonQuery();
             }
@@ -126,13 +152,13 @@ INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', '1');");
             return null;
         }
 
-        /// <summary>A new invite code good for that many accounts. Only its hash is kept, so it is shown once.</summary>
-        public string Invite(int uses)
+        /// <summary>A new invite code good for that many accounts (GM ones, if asked). Only its hash is kept, so it is shown once.</summary>
+        public string Invite(int uses, bool gm = false)
         {
             const string letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
             var code = new string(Enumerable.Range(0, 20).Select(_ => letters[RandomNumberGenerator.GetInt32(letters.Length)]).ToArray());
             using var db = Open();
-            Run(db, "INSERT INTO invites (hash, uses) VALUES ($h, $u)", ("$h", TokenHash(code)), ("$u", uses));
+            Run(db, "INSERT INTO invites (hash, uses, gm) VALUES ($h, $u, $g)", ("$h", TokenHash(code)), ("$u", uses), ("$g", gm ? 1 : 0));
             return code;
         }
 
@@ -143,7 +169,7 @@ INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', '1');");
             long id;
             byte[] hash, salt;
             int iterations;
-            using (var read = Command(db, "SELECT id, password_hash, salt, iterations FROM users WHERE name = $n", ("$n", name)))
+            using (var read = Command(db, "SELECT id, password_hash, salt, iterations FROM users WHERE name = $n AND blocked = 0", ("$n", name)))
             using (var row = read.ExecuteReader())
             {
                 if (!row.Read())
@@ -180,7 +206,7 @@ INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', '1');");
 
             using var db = Open();
             using var read = Command(db, @"SELECT users.id, users.name FROM tokens JOIN users ON users.id = tokens.user_id
-                WHERE tokens.hash = $h AND tokens.expires > $now", ("$h", TokenHash(token)), ("$now", Now));
+                WHERE tokens.hash = $h AND tokens.expires > $now AND users.blocked = 0", ("$h", TokenHash(token)), ("$now", Now));
             using var row = read.ExecuteReader();
             return row.Read() ? (row.GetInt64(0), row.GetString(1)) : null;
         }
@@ -200,6 +226,174 @@ INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', '1');");
 
         private static byte[] Derive(string password, byte[] salt, int iterations) =>
             Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA256, 32);
+
+        // ---- GMs ----
+
+        public sealed class Player
+        {
+            public long Id;
+            public string Name;
+            public bool Gm;
+            public bool Blocked;
+            public string Created;
+            public string Seen;
+            public int Characters;
+            public int Seated;
+        }
+
+        private const string PlayerColumns = @"SELECT id, name, gm, blocked, created,
+            (SELECT MAX(updated) FROM documents WHERE user_id = users.id),
+            (SELECT COUNT(*) FROM documents WHERE user_id = users.id AND deleted = 0 AND path LIKE 'saves/%'),
+            (SELECT COUNT(*) FROM seats WHERE owner = users.id) FROM users ";
+
+        private static IReadOnlyList<Player> ReadPlayers(SqliteCommand command)
+        {
+            using var row = command.ExecuteReader();
+            var players = new List<Player>();
+            while (row.Read())
+            {
+                players.Add(new Player
+                {
+                    Id = row.GetInt64(0), Name = row.GetString(1), Gm = row.GetInt64(2) != 0, Blocked = row.GetInt64(3) != 0,
+                    Created = row.GetString(4), Seen = row.IsDBNull(5) ? null : row.GetString(5),
+                    Characters = row.GetInt32(6), Seated = row.GetInt32(7),
+                });
+            }
+
+            return players;
+        }
+
+        public IReadOnlyList<Player> Players()
+        {
+            using var db = Open();
+            using var read = Command(db, PlayerColumns + "ORDER BY gm DESC, name");
+            return ReadPlayers(read);
+        }
+
+        public Player Find(string name)
+        {
+            using var db = Open();
+            using var read = Command(db, PlayerColumns + "WHERE name = $n", ("$n", name));
+            return ReadPlayers(read).FirstOrDefault();
+        }
+
+        /// <summary>Whether the account is a GM's now - asked every time, so taking it away works at once.</summary>
+        public bool IsGm(long user)
+        {
+            using var db = Open();
+            using var read = Command(db, "SELECT COUNT(*) FROM users WHERE id = $u AND gm = 1 AND blocked = 0", ("$u", user));
+            return (long)read.ExecuteScalar() > 0;
+        }
+
+        public bool SetGm(string name, bool gm)
+        {
+            using var db = Open();
+            using var write = Command(db, "UPDATE users SET gm = $g WHERE name = $n", ("$g", gm ? 1 : 0), ("$n", name));
+            return write.ExecuteNonQuery() == 1;
+        }
+
+        public void SetBlocked(long user, bool blocked)
+        {
+            using var db = Open();
+            using var transaction = db.BeginTransaction(deferred: false);
+            foreach (var sql in blocked
+                ? new[] { "UPDATE users SET blocked = 1 WHERE id = $u", "DELETE FROM tokens WHERE user_id = $u" }
+                : new[] { "UPDATE users SET blocked = 0 WHERE id = $u" })
+            {
+                using var write = Command(db, sql, ("$u", user));
+                write.Transaction = transaction;
+                write.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+
+        private static void SetPassword(SqliteConnection db, SqliteTransaction transaction, long user, string password, byte[] keep)
+        {
+            var salt = RandomNumberGenerator.GetBytes(16);
+            using var write = Command(db, "UPDATE users SET password_hash = $h, salt = $s, iterations = $i WHERE id = $u",
+                ("$h", Derive(password, salt, Iterations)), ("$s", salt), ("$i", Iterations), ("$u", user));
+            write.Transaction = transaction;
+            write.ExecuteNonQuery();
+            using var away = Command(db, "DELETE FROM tokens WHERE user_id = $u AND hash <> $k", ("$u", user), ("$k", keep ?? new byte[0]));
+            away.Transaction = transaction;
+            away.ExecuteNonQuery();
+        }
+
+        /// <summary>A new temporary password, returned once; every PC of theirs is signed out.</summary>
+        public string ResetPassword(long user)
+        {
+            const string letters = "abcdefghjkmnpqrstuvwxyz23456789";
+            var password = new string(Enumerable.Range(0, 14).Select(_ => letters[RandomNumberGenerator.GetInt32(letters.Length)]).ToArray());
+            using var db = Open();
+            using var transaction = db.BeginTransaction(deferred: false);
+            SetPassword(db, transaction, user, password, null);
+            transaction.Commit();
+            return password;
+        }
+
+        /// <summary>The player's own change: needs the old password, and signs out every PC but this one.</summary>
+        public bool ChangePassword(long user, string old, string password, string token)
+        {
+            using var db = Open();
+            using var transaction = db.BeginTransaction(deferred: false);
+            using (var read = Command(db, "SELECT password_hash, salt, iterations FROM users WHERE id = $u", ("$u", user)))
+            {
+                read.Transaction = transaction;
+                using var row = read.ExecuteReader();
+                if (!row.Read() || !CryptographicOperations.FixedTimeEquals((byte[])row[0], Derive(old, (byte[])row[1], row.GetInt32(2))))
+                {
+                    return false;
+                }
+            }
+
+            SetPassword(db, transaction, user, password, TokenHash(token));
+            transaction.Commit();
+            return true;
+        }
+
+        public IReadOnlyList<(long Id, int Uses, bool Gm)> Invites()
+        {
+            using var db = Open();
+            using var read = Command(db, "SELECT rowid, uses, gm FROM invites WHERE uses > 0 ORDER BY rowid DESC");
+            using var row = read.ExecuteReader();
+            var invites = new List<(long, int, bool)>();
+            while (row.Read())
+            {
+                invites.Add((row.GetInt64(0), row.GetInt32(1), row.GetInt64(2) != 0));
+            }
+
+            return invites;
+        }
+
+        /// <summary>Cancels a player's invite. A GM's one is only the server's to cancel.</summary>
+        public bool Uninvite(long id)
+        {
+            using var db = Open();
+            using var write = Command(db, "DELETE FROM invites WHERE rowid = $i AND gm = 0", ("$i", id));
+            return write.ExecuteNonQuery() == 1;
+        }
+
+        /// <summary>The record of what GMs (and whoever runs the server) did to it. Never holds a code or a password.</summary>
+        public void Audit(string who, string what)
+        {
+            using var db = Open();
+            Run(db, "INSERT INTO audit (at, who, what) VALUES ($a, $w, $t)", ("$a", Now), ("$w", who), ("$t", what));
+        }
+
+        public IReadOnlyList<(string At, string Who, string What)> Log(int count)
+        {
+            using var db = Open();
+            using var read = Command(db, "SELECT at, who, what FROM audit ORDER BY id DESC LIMIT $c", ("$c", count));
+            using var row = read.ExecuteReader();
+            var lines = new List<(string, string, string)>();
+            while (row.Read())
+            {
+                lines.Add((row.GetString(0), row.GetString(1), row.GetString(2)));
+            }
+
+            return lines;
+        }
 
         // ---- the cloud save ----
 
@@ -258,7 +452,7 @@ INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', '1');");
         public IReadOnlyList<Seat> SeatsAt(long gm, string sessionId)
         {
             using var db = Open();
-            using var read = Command(db, "SELECT owner, profile_id, gm, session_id, prior FROM seats WHERE gm = $g AND session_id = $s",
+            using var read = Command(db, "SELECT seats.owner, seats.profile_id, seats.gm, seats.session_id, seats.prior FROM seats WHERE gm = $g AND session_id = $s",
                 ("$g", gm), ("$s", sessionId));
             return ReadSeats(read);
         }
@@ -267,7 +461,7 @@ INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', '1');");
         public IReadOnlyList<Seat> SeatsOf(string player)
         {
             using var db = Open();
-            using var read = Command(db, @"SELECT owner, profile_id, gm, session_id, prior FROM seats
+            using var read = Command(db, @"SELECT seats.owner, seats.profile_id, seats.gm, seats.session_id, seats.prior FROM seats
                 JOIN users ON users.id = seats.owner WHERE users.name = $n", ("$n", player));
             return ReadSeats(read);
         }

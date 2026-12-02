@@ -51,54 +51,10 @@ namespace Safehouse.Data
             }
         }
 
-        /// <summary>
-        /// Before 1.0 saves were kept under Unity's default company name. The first run since copies them to where
-        /// they are kept now; the old folder is left alone.
-        /// </summary>
-        public static void AdoptOldFolder()
-        {
-            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SAFEHOUSE_UNITY_DATA_DIR")))
-            {
-                AdoptOldFolder(Path.GetFullPath(Path.Combine(Application.persistentDataPath, "..", "..",
-                    "DefaultCompany", "Safehouse", "Safehouse")), DefaultFolder);
-            }
-        }
-
-        /// <summary>Copies a data folder to a place that has none yet, all of it or nothing.</summary>
-        public static void AdoptOldFolder(string old, string folder)
-        {
-            if (Directory.Exists(folder) || !Directory.Exists(Path.Combine(old, "saves")))
-            {
-                return;
-            }
-
-            var building = folder + ".new";
-            try
-            {
-                if (Directory.Exists(building))
-                {
-                    Directory.Delete(building, true);
-                }
-
-                foreach (var file in Directory.GetFiles(old, "*", SearchOption.AllDirectories))
-                {
-                    if (Path.GetFileName(file) == ".safehouse.lock")
-                    {
-                        continue;
-                    }
-
-                    var target = Path.Combine(building, file.Substring(old.Length).TrimStart('/', '\\'));
-                    Directory.CreateDirectory(Path.GetDirectoryName(target));
-                    File.Copy(file, target);
-                }
-
-                Directory.Move(building, folder);
-            }
-            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
-            {
-                throw new StorageException($"Earlier saves in {old} could not be copied: {error.Message}", error);
-            }
-        }
+        /// <summary>A PlayerPrefs key. With another data folder in use (a test run) it is another key, so what the player's
+        /// own game remembers is left alone.</summary>
+        public static string PrefsKey(string key) =>
+            string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SAFEHOUSE_UNITY_DATA_DIR")) ? key : key + ".other";
 
         /// <summary>The file for a character. The id is checked first, which also rules out a path like "..\x".</summary>
         public string PathFor(string profileId)

@@ -13,7 +13,11 @@ namespace Safehouse.Editor
     /// </summary>
     public static class ReleaseBuild
     {
+        public const string TitleScene = "Assets/_Project/Scenes/Title.unity";
         public const string Scene = "Assets/_Project/Scenes/Gear.unity";
+
+        public static EditorBuildSettingsScene[] Scenes =>
+            new[] { new EditorBuildSettingsScene(TitleScene, true), new EditorBuildSettingsScene(Scene, true) };
 
         [MenuItem("Safehouse/Build Windows Release")]
         public static void Build()
@@ -26,7 +30,7 @@ namespace Safehouse.Editor
 
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
-                scenes = new[] { Scene },
+                scenes = new[] { TitleScene, Scene },
                 locationPathName = Path.Combine(folder, "Safehouse.exe"),
                 target = BuildTarget.StandaloneWindows64,
                 options = BuildOptions.StrictMode | BuildOptions.CompressWithLz4HC,
@@ -44,8 +48,8 @@ namespace Safehouse.Editor
                 File.WriteAllText(Path.Combine(folder, "README.txt"), string.Join(Environment.NewLine,
                     "SAFEHOUSE " + PlayerSettings.bundleVersion, "",
                     "Run Safehouse.exe. Windows 10 or 11, 64-bit.", "",
-                    "First time: give your recruit a name, a main and a sub class on CHARACTER, then SAVE CHANGES.",
-                    "Playing solo needs no server. For GM sessions sign in on SETTINGS (an invite code is needed once).",
+                    "First time: create an account (you need an invite code), then make your first character.",
+                    "After that CONTINUE signs you in. If the server is down you can still play offline.",
                     "Press ? or F1 for help.",
                     "Saves: SETTINGS > OPEN FOLDER. Copy that folder to back them up.", ""));
             }
@@ -60,12 +64,12 @@ namespace Safehouse.Editor
         public static void Configure()
         {
             PlayerSettings.companyName = "Safehouse";
-            PlayerSettings.bundleVersion = "1.0.0";
+            PlayerSettings.bundleVersion = "1.2.0";
             PlayerSettings.runInBackground = true;
             PlayerSettings.resizableWindow = true;
             PlayerSettings.fullScreenMode = FullScreenMode.FullScreenWindow;
             PlayerSettings.SplashScreen.show = false;
-            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(Scene, true) };
+            EditorBuildSettings.scenes = Scenes;
             var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_Project/UI/AppIcon.png");
             PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
             AssetDatabase.SaveAssets();
